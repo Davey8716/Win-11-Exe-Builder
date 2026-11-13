@@ -1875,7 +1875,6 @@ class BuildController(QObject):
             else:
                 self._present_successful_build_outputs(completed_output=completed_output)
                 if (getattr(app, "pin_built_exe_after_build_enabled", False)
-                        and getattr(app, "open_output_dir_after_build_enabled", False)
                         and getattr(app, "build_mode", "python") == "python"
                         and not self._is_desktop_output_path(getattr(app, "output_path", ""))):
                     self._start_pin_attempt(completed_output)

@@ -440,7 +440,6 @@ class ValidationController:
         if pin_checkbox is not None:
             set_btn(pin_checkbox, not building and not is_desktop
                     and getattr(app, "build_mode", "python") == "python"
-                    and app.open_output_dir_after_build.isChecked()
                     and self._run_built_app_is_available())
         if is_desktop:
             app.open_output_dir_after_build.setStyleSheet(
@@ -639,7 +638,7 @@ class ValidationController:
                 if opens_output:
                     status_text += "\nThe output folder will open after building."
                 if (pin_checkbox is not None and pin_checkbox.isChecked()
-                        and opens_output and not is_desktop
+                        and not is_desktop
                         and getattr(app, "build_mode", "python") == "python"
                         and self._run_built_app_is_available()):
                     status_text += "\nThe app will pin the built EXE to the taskbar."

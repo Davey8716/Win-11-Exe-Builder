@@ -2364,10 +2364,11 @@ def test_single_build_passes_generated_target_to_explorer(tmp_path, monkeypatch)
     assert opened == [str(target)]
 
 
-def test_pin_attempt_occurs_after_open_and_before_post_build_actions(tmp_path, monkeypatch):
+@pytest.mark.parametrize("open_output", [True, False])
+def test_pin_attempt_occurs_before_post_build_actions_independently_of_open_output(tmp_path, monkeypatch, open_output):
     patch_build_runtime(monkeypatch)
     events = []
-    app = make_buildable_app(tmp_path, open_output_dir_after_build_enabled=True,
+    app = make_buildable_app(tmp_path, open_output_dir_after_build_enabled=open_output,
                              pin_built_exe_after_build_enabled=True)
     controller = BuildController(app)
     monkeypatch.setattr(controller, "_focus_existing_output_explorer_window", lambda _path: False)
@@ -2383,7 +2384,8 @@ def test_pin_attempt_occurs_after_open_and_before_post_build_actions(tmp_path, m
 
     controller._on_build_complete_ui(0, "", "")
 
-    assert events == [("open", str(target)), ("pin", str(executable)), ("post", None)]
+    expected = [("open", str(target))] if open_output else []
+    assert events == expected + [("pin", str(executable)), ("post", None)]
     assert "menu not verified" in Path(app.debug_log_path).read_text(encoding="utf-8")
 
 
@@ -2453,7 +2455,7 @@ def test_pin_logs_start_and_live_stage_even_if_helper_crashes(tmp_path, monkeypa
     assert "Unexpected pin error (ValueError): broken helper" in log.read_text(encoding="utf-8")
 
 
-def test_pin_is_skipped_when_output_opening_is_off_or_build_fails(tmp_path, monkeypatch):
+def test_pin_is_skipped_when_build_fails(tmp_path, monkeypatch):
     patch_build_runtime(monkeypatch)
     attempts = []
     app = make_buildable_app(tmp_path, open_output_dir_after_build_enabled=False,
@@ -2464,8 +2466,6 @@ def test_pin_is_skipped_when_output_opening_is_off_or_build_fails(tmp_path, monk
     target = latest_build_target(app)
     target.mkdir()
     (target / (target.name + ".exe")).touch()
-    controller._on_build_complete_ui(0, "", "")
-    app.open_output_dir_after_build_enabled = True
     controller._on_build_complete_ui(1, "", "failed")
     assert attempts == []
 
