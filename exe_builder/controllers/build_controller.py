@@ -1,5 +1,6 @@
 import datetime,os,sys,subprocess,time,warnings,threading
 from PySide6.QtGui import QFont
+from PySide6.QtWidgets import QMessageBox
 from ..build.bundle_validation import validate_bundle_inputs
 from ..build.output_name import executable_name_error
 from ..build.external_python import external_python_environment
@@ -70,6 +71,7 @@ def _expected_pyinstaller_exe_path(build_root, final_exe_name):
 class BuildController(QObject):
     build_complete_signal = Signal(int, str, str)
     pin_finished_signal = Signal()
+    shortcut_finished_signal = Signal(str)
 
     def __init__(self, app):
         super().__init__()
@@ -96,6 +98,7 @@ class BuildController(QObject):
 
         self.build_complete_signal.connect(self._on_build_complete_ui)
         self.pin_finished_signal.connect(self._on_pin_finished)
+        self.shortcut_finished_signal.connect(self._on_shortcut_finished)
 
     # ============================================================
     # MASS DATE/TIME BUILD QUEUE
@@ -1224,33 +1227,91 @@ class BuildController(QObject):
 
     def _run_success_post_build_action(self):
         app = self.app
+        if self._create_desktop_shortcut_on_success():
+            return
+        self._finish_success_post_build_action()
+
+    def _finish_success_post_build_action(self):
+        app = self.app
         self._run_built_application_on_success()
         if getattr(app, "minimize_after_build_enabled", False):
             app.showMinimized()
         if getattr(app, "close_after_build_enabled", False):
             app.close_app()
 
-    def _run_built_application_on_success(self):
-        """Launch the executable produced by this build, when requested."""
+    def _successful_executable(self):
         app = self.app
-        if not getattr(app, "run_built_app_after_build_enabled", False):
-            return
-
-        executable = ""
         if getattr(app, "build_mode", "python") == "python":
             output = self.latest_python_output_path()
-            if output:
-                executable = os.path.join(output, f"{os.path.basename(output)}.exe")
-        else:
-            name_input = getattr(app, "dotnet_name_input", None)
-            name = name_input.text().strip() if name_input is not None else ""
-            for output in reversed(getattr(app, "current_build_paths", []) or []):
-                candidate = os.path.join(output, f"{name}.exe") if name else ""
+            candidate = os.path.join(output, f"{os.path.basename(output)}.exe") if output else ""
+            return candidate if candidate and os.path.isfile(candidate) else ""
+        name_input = getattr(app, "dotnet_name_input", None)
+        name = name_input.text().strip() if name_input is not None else ""
+        for output in reversed(getattr(app, "current_build_paths", []) or []):
+            for executable_name in (os.path.basename(os.path.normpath(output)), name):
+                candidate = os.path.join(output, f"{executable_name}.exe") if executable_name else ""
                 if candidate and os.path.isfile(candidate):
-                    executable = candidate
-                    break
+                    return candidate
+        return ""
 
-        if not executable or not os.path.isfile(executable):
+    def _create_desktop_shortcut_on_success(self):
+        app = self.app
+        if not getattr(app, "create_desktop_shortcut_after_build_enabled", False):
+            return False
+        # Python records output, build and spec cleanup paths here, even for
+        # a single build. Only C# uses this list as completed output folders.
+        if (getattr(app, "build_mode", "python") != "python"
+                and len(getattr(app, "current_build_paths", []) or []) > 1):
+            return False
+        validator = getattr(app, "validation_controller", None)
+        available = getattr(validator, "_run_built_app_is_available", None)
+        if available is not None and not available():
+            return False
+        executable = self._successful_executable()
+        if not executable:
+            QMessageBox.warning(app, "Desktop shortcut", "Build succeeded, but the built executable could not be found for the desktop shortcut.")
+            return False
+        app.building = True
+        app.validation_controller.update_build_button()
+        app.validation_controller.update_ui_state()
+        self._pin_lowered_window = self._lower_builder_for_pin()
+
+        def run():
+            error = ""
+            try:
+                from ..build.desktop_shortcut import create_desktop_shortcut
+                self._log_pin_stage("Desktop shortcut creation started.")
+                create_desktop_shortcut(executable, on_stage=self._log_pin_stage)
+                self._log_pin_stage("Desktop shortcut created.")
+            except Exception as exc:
+                error = str(exc)
+                self._log_pin_stage(f"Desktop shortcut creation failed: {error}")
+            finally:
+                try:
+                    self.shortcut_finished_signal.emit(error)
+                except RuntimeError:
+                    pass
+        threading.Thread(target=run, daemon=True, name="desktop-shortcut").start()
+        return True
+
+    def _on_shortcut_finished(self, error):
+        app = self.app
+        self._restore_builder_after_pin()
+        if getattr(app, "_is_closing", False):
+            return
+        app.building = False
+        app.validation_controller.update_build_button()
+        app.validation_controller.update_ui_state()
+        if error:
+            QMessageBox.warning(app, "Desktop shortcut", f"Build succeeded, but the desktop shortcut could not be created: {error}")
+        self._finish_success_post_build_action()
+
+    def _run_built_application_on_success(self):
+        """Launch the executable produced by this build, when requested."""
+        if not getattr(self.app, "run_built_app_after_build_enabled", False):
+            return
+        executable = self._successful_executable()
+        if not executable:
             return
         try:
             os.startfile(executable)

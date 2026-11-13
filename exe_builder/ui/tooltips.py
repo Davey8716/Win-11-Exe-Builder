@@ -280,6 +280,11 @@ def attach_tooltips(app):
     )    
 
     QtTooltip(
+        app.create_desktop_shortcut_after_build,
+        "Creates a desktop shortcut to a successful single build."
+    )
+
+    QtTooltip(
         app.pin_built_exe_after_build,
         "Pins a single Python build using Explorer's taskbar menu. "
         "Requires Open Output Directory; stops if the expected menu item cannot be found."

@@ -41,8 +41,17 @@ $item = $window.Document.Folder.ParseName([IO.Path]::GetFileName($exe))
 if (!$item -or ![string]::Equals($item.Path, $exe, [StringComparison]::OrdinalIgnoreCase)) { throw 'Built EXE was not found in Explorer.' }
 $window.Document.SelectItem($item, 29)
 $hwnd = [IntPtr]::new([long]$window.HWND)
-[void][PinWindow]::ShowWindow($hwnd, 9)
-[void][PinWindow]::SetForegroundWindow($hwnd)
+function Ensure-ExplorerForeground {
+    for ($focusAttempt = 0; $focusAttempt -lt 20; $focusAttempt++) {
+        if ([PinWindow]::TryActivateWindow($hwnd)) {
+            Trace-Stage "Explorer foreground confirmed after $($focusAttempt + 1) activation attempts."
+            return
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    throw "Could not activate the target Explorer window; target=$hwnd, foreground=$([PinWindow]::GetForegroundWindow())."
+}
+Ensure-ExplorerForeground
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
 $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
 $items = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
@@ -84,6 +93,7 @@ function Invoke-NamedMenu($expected) {
     Trace-Stage "Invoked '$expected' using $method."
 }
 $explorerId = $root.Current.ProcessId
+Ensure-ExplorerForeground
 $rect = $found.Current.BoundingRectangle
 if ($rect.IsEmpty -or $rect.Width -le 0 -or $rect.Height -le 0) { throw 'Selected EXE has no visible click target.' }
 $x = [int]($rect.Left + $rect.Width / 2); $y = [int]($rect.Top + $rect.Height / 2)
@@ -141,14 +151,28 @@ PIN_TIMEOUT_SECONDS = 25
 PIN_IMPLEMENTATION_VERSION = "file-" + hashlib.sha256(_SCRIPT.encode("utf-8")).hexdigest()[:12]
 
 
-def pin_executable(executable, on_stage=None):
+def pin_executable(executable, on_stage=None, *, menu_action="Pin to taskbar"):
     """Invoke Explorer menu commands and return the result."""
     if sys.platform != "win32" or not os.path.isfile(executable):
         return False, "Windows or the built executable is unavailable."
     if _CS_SOURCE_ERROR:
         return False, f"Taskbar pin C# source is unavailable: {_CS_SOURCE_ERROR}"
     encoded_path = base64.b64encode(os.path.abspath(executable).encode("utf-8")).decode("ascii")
-    script = "try {\n" + _SCRIPT.replace("__EXE__", encoded_path) + "\n} catch { [Console]::Error.WriteLine('TASKBAR_PIN_ERROR: ' + $_.Exception.Message + ' | ' + $_.InvocationInfo.PositionMessage); exit 1 }"
+    if menu_action not in ("Pin to taskbar", "Create shortcut"):
+        return False, "Unsupported Explorer menu action."
+    # Both actions use exactly the same menu flow; only the classic item differs.
+    script_template = _SCRIPT.replace("Pin to taskbar", menu_action)
+    if menu_action == "Create shortcut":
+        # Taskbar pinning closes its Explorer window. Reopen only if needed,
+        # avoiding a second window stealing focus from an existing one.
+        script_template = script_template.replace("$window = $null", "$window = $null\n$openedFolder = $false", 1)
+        script_template = script_template.replace(
+            "    if (!$window) { Start-Sleep -Milliseconds 150 }",
+            "    if (!$window -and !$openedFolder) { Start-Process explorer.exe -ArgumentList ('\"' + $folder + '\"'); $openedFolder = $true }\n"
+            "    if (!$window) { Start-Sleep -Milliseconds 150 }",
+            1,
+        )
+    script = "try {\n" + script_template.replace("__EXE__", encoded_path) + "\n} catch { [Console]::Error.WriteLine('TASKBAR_PIN_ERROR: ' + $_.Exception.Message + ' | ' + $_.InvocationInfo.PositionMessage); exit 1 }"
     process = None
     script_path = None
     try:
@@ -197,7 +221,7 @@ def pin_executable(executable, on_stage=None):
         remaining = max(0, deadline - time.monotonic())
         returncode = process.wait(timeout=remaining)
         if returncode == 0:
-            return True, "Pin to taskbar command invoked; taskbar state was not independently verified."
+            return True, f"{menu_action} command invoked; result was not independently verified."
         return False, error or ("Helper exited with code " + str(returncode) + ": " + " ".join(other_output)[-2000:])
     except subprocess.TimeoutExpired:
         if process is not None:

@@ -20,10 +20,42 @@ def test_missing_csharp_source_reports_error_without_starting_helper(tmp_path, m
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="PowerShell integration test")
+@pytest.mark.parametrize("activate_after,expected_attempts", [(1, 1), (3, 3), (99, 20)])
+def test_explorer_focus_retries_and_stops_without_clicking(activate_after, expected_attempts):
+    function = taskbar_pin._SCRIPT.split("function Ensure-ExplorerForeground {", 1)[1].split("\nEnsure-ExplorerForeground", 1)[0]
+    script = r'''
+Add-Type @"
+public static class PinWindow {
+    public static int Attempts;
+    public static int ActivateAfter;
+    public static bool TryActivateWindow(int hwnd) { return ++Attempts >= ActivateAfter; }
+    public static int GetForegroundWindow() { return 99; }
+}
+"@
+$hwnd = 1
+function Trace-Stage($message) { Write-Output $message }
+function Start-Sleep($Milliseconds) { }
+function Ensure-ExplorerForeground {
+''' + function + f"\n[PinWindow]::ActivateAfter = {activate_after}\n" + r'''
+try { Ensure-ExplorerForeground; Write-Output 'ready to click' } catch { Write-Output $_.Exception.Message }
+Write-Output ([PinWindow]::Attempts)
+'''
+    encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    result = subprocess.run(["powershell.exe", "-NoProfile", "-EncodedCommand", encoded], text=True, capture_output=True, timeout=15)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[-1] == str(expected_attempts)
+    assert ("ready to click" in result.stdout) == (activate_after <= 20)
+    assert ("Could not activate" in result.stdout) == (activate_after > 20)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="PowerShell integration test")
+@pytest.mark.parametrize("menu_action", ["Pin to taskbar", "Create shortcut"])
 @pytest.mark.parametrize("failure,expected", [("", ["Show more options", "Pin to taskbar"]), ("close", ["Show more options", "Pin to taskbar"]), ("silentclose", ["Show more options", "Pin to taskbar"]), ("closefailed", ["Show more options", "Pin to taskbar"]), ("missing", []), ("missingsecond", ["Show more options"]), ("duplicate", []), ("unsupported", []), ("second", ["Show more options"])])
-def test_named_menu_flow_uses_actions_and_stops_on_failure(failure, expected):
-    functions = taskbar_pin._SCRIPT.split("function Find-Menu($expected) {", 1)[1].split("\n$explorerId =", 1)[0]
-    sequence = taskbar_pin._SCRIPT.split("Trace-Stage 'Right-clicked the built EXE; searching for the first menu.'", 1)[1]
+def test_named_menu_flow_uses_actions_and_stops_on_failure(failure, expected, menu_action):
+    script = taskbar_pin._SCRIPT.replace("Pin to taskbar", menu_action)
+    expected = [name.replace("Pin to taskbar", menu_action) for name in expected]
+    functions = script.split("function Find-Menu($expected) {", 1)[1].split("\n$explorerId =", 1)[0]
+    sequence = script.split("Trace-Stage 'Right-clicked the built EXE; searching for the first menu.'", 1)[1]
     harness = r'''
 Add-Type @"
 public class Search { public int Matches; public int RawMatches; public string[] MatchDetails; public string[] Diagnostics; public string Item; public string[] Observed; }
@@ -64,6 +96,7 @@ function Trace-Stage($message) { [Console]::WriteLine("stage:$message") }
 function Start-Sleep($Milliseconds) { }
 function Find-Menu($expected) {
 '''.replace("FAILURE", failure) + functions + "\ntry {\n" + sequence + "\n} catch { Write-Output 'stopped' }"
+    harness = harness.replace("Pin to taskbar", menu_action)
     encoded = base64.b64encode(harness.encode("utf-16le")).decode("ascii")
     result = subprocess.run(["powershell.exe", "-NoProfile", "-EncodedCommand", encoded], text=True, capture_output=True, timeout=15)
     assert result.returncode == 0, result.stderr
