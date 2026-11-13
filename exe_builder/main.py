@@ -338,13 +338,14 @@ class EXEBuilderApp(QWidget):
         for row, left, right in (
             (0, self.tooltips_checkbox, self.open_output_dir_after_build),
             (1, self.minimize_after_build, self.run_built_app_after_build),
-            (2, self.suppress_exit_dialogue, self.close_after_build),
         ):
             toggle_grid.addWidget(left, row, 0, alignment=Qt.AlignLeft | Qt.AlignTop)
             toggle_grid.addWidget(right, row, 1, alignment=Qt.AlignLeft | Qt.AlignTop)
-        toggle_grid.addWidget(self.open_app_data_btn, 3, 0, alignment=Qt.AlignLeft | Qt.AlignTop)
-        toggle_grid.addWidget(self.pin_built_exe_after_build, 3, 1, alignment=Qt.AlignLeft | Qt.AlignTop)
-        toggle_grid.addWidget(self.create_desktop_shortcut_after_build, 4, 1, alignment=Qt.AlignLeft | Qt.AlignTop)
+        toggle_grid.addWidget(self.close_after_build, 2, 0, alignment=Qt.AlignLeft | Qt.AlignTop)
+        toggle_grid.addWidget(self.suppress_exit_dialogue, 3, 0, alignment=Qt.AlignLeft | Qt.AlignTop)
+        toggle_grid.addWidget(self.open_app_data_btn, 4, 0, alignment=Qt.AlignLeft | Qt.AlignTop)
+        toggle_grid.addWidget(self.pin_built_exe_after_build, 2, 1, alignment=Qt.AlignLeft | Qt.AlignTop)
+        toggle_grid.addWidget(self.create_desktop_shortcut_after_build, 3, 1, alignment=Qt.AlignLeft | Qt.AlignTop)
 
         self.build_options_dialog = QDialog(self)
         self.build_options_dialog.setWindowTitle("Global Build Options")
