@@ -433,6 +433,9 @@ class ValidationController:
         if hasattr(app, "open_app_data_btn"):
             set_btn(app.open_app_data_btn, not building)
         set_btn(app.open_output_dir_after_build, not building and not is_desktop)
+        shortcut = getattr(app, "create_desktop_shortcut_after_build", None)
+        if shortcut is not None:
+            set_btn(shortcut, not building and self._run_built_app_is_available())
         pin_checkbox = getattr(app, "pin_built_exe_after_build", None)
         if pin_checkbox is not None:
             set_btn(pin_checkbox, not building and not is_desktop
@@ -640,6 +643,9 @@ class ValidationController:
                         and getattr(app, "build_mode", "python") == "python"
                         and self._run_built_app_is_available()):
                     status_text += "\nThe app will pin the built EXE to the taskbar."
+                shortcut = getattr(app, "create_desktop_shortcut_after_build", None)
+                if shortcut is not None and shortcut.isChecked() and self._run_built_app_is_available():
+                    status_text += "\nA desktop shortcut will be created."
                 runs_built_app = getattr(app, "run_built_app_after_build", None)
                 if runs_built_app is not None and runs_built_app.isChecked():
                     status_text += "\nThe built app will then run."

@@ -43,6 +43,7 @@ from ..ui.styles import (
 )
 from ..controllers.recent_controller import MAX_RECENTS, _recent_display_label
 from ..build.datetime_build_options import (
+    is_mass_datetime_build_selection,
     DATETIME_FORMAT_REGIONS,
     ISO_MASS_DATETIME_BUILD_SENTINEL,
     ISO_MASS_DATETIME_BUILD_SEQUENCE,
@@ -315,6 +316,9 @@ class DotnetPublishController(QObject):
         )
         if opens_output:
             status += "\nThe output folder will open after building."
+        shortcut = getattr(app, "create_desktop_shortcut_after_build", None)
+        if shortcut is not None and shortcut.isChecked() and not is_mass_datetime_build_selection(self.selected_datetime_format()):
+            status += "\nA desktop shortcut will be created."
         runs_built_app = bool(
             getattr(app, "run_built_app_after_build", None)
             and app.run_built_app_after_build.isChecked()

@@ -10,6 +10,33 @@ public static class PinWindow {
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr h);
+    [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr h);
+    public static bool TryActivateWindow(IntPtr target) {
+        if (!IsWindow(target)) return false;
+        if (GetForegroundWindow() == target) return true;
+        uint ignored;
+        uint current = GetCurrentThreadId();
+        uint foreground = GetWindowThreadProcessId(GetForegroundWindow(), out ignored);
+        uint targetThread = GetWindowThreadProcessId(target, out ignored);
+        bool attachedForeground = false, attachedTarget = false;
+        try {
+            if (foreground != 0 && foreground != current)
+                attachedForeground = AttachThreadInput(current, foreground, true);
+            if (targetThread != 0 && targetThread != current && targetThread != foreground)
+                attachedTarget = AttachThreadInput(current, targetThread, true);
+            ShowWindow(target, 9);
+            BringWindowToTop(target);
+            SetForegroundWindow(target);
+            if (GetForegroundWindow() == target) SetFocus(target);
+            return GetForegroundWindow() == target;
+        } finally {
+            if (attachedTarget) AttachThreadInput(current, targetThread, false);
+            if (attachedForeground) AttachThreadInput(current, foreground, false);
+        }
+    }
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr h);
     [DllImport("user32.dll", SetLastError=true)] private static extern bool PostMessage(IntPtr h, uint message, IntPtr wParam, IntPtr lParam);
     public static bool IsTargetWindow(IntPtr h, int processId) {
