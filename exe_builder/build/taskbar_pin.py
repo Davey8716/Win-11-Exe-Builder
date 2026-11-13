@@ -26,6 +26,7 @@ $exe = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__EXE__'))
 $folder = [IO.Path]::GetDirectoryName($exe)
 $shell = New-Object -ComObject Shell.Application
 $window = $null
+$openedFolder = $false
 for ($i = 0; $i -lt 30 -and !$window; $i++) {
     foreach ($candidate in $shell.Windows()) {
         try {
@@ -33,6 +34,10 @@ for ($i = 0; $i -lt 30 -and !$window; $i++) {
                 $window = $candidate; break
             }
         } catch { }
+    }
+    if (!$window -and !$openedFolder) {
+        Start-Process explorer.exe -ArgumentList ('"' + $folder + '"')
+        $openedFolder = $true
     }
     if (!$window) { Start-Sleep -Milliseconds 150 }
 }
@@ -162,16 +167,6 @@ def pin_executable(executable, on_stage=None, *, menu_action="Pin to taskbar"):
         return False, "Unsupported Explorer menu action."
     # Both actions use exactly the same menu flow; only the classic item differs.
     script_template = _SCRIPT.replace("Pin to taskbar", menu_action)
-    if menu_action == "Create shortcut":
-        # Taskbar pinning closes its Explorer window. Reopen only if needed,
-        # avoiding a second window stealing focus from an existing one.
-        script_template = script_template.replace("$window = $null", "$window = $null\n$openedFolder = $false", 1)
-        script_template = script_template.replace(
-            "    if (!$window) { Start-Sleep -Milliseconds 150 }",
-            "    if (!$window -and !$openedFolder) { Start-Process explorer.exe -ArgumentList ('\"' + $folder + '\"'); $openedFolder = $true }\n"
-            "    if (!$window) { Start-Sleep -Milliseconds 150 }",
-            1,
-        )
     script = "try {\n" + script_template.replace("__EXE__", encoded_path) + "\n} catch { [Console]::Error.WriteLine('TASKBAR_PIN_ERROR: ' + $_.Exception.Message + ' | ' + $_.InvocationInfo.PositionMessage); exit 1 }"
     process = None
     script_path = None

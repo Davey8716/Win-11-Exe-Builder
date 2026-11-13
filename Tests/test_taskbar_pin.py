@@ -20,6 +20,36 @@ def test_missing_csharp_source_reports_error_without_starting_helper(tmp_path, m
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="PowerShell integration test")
+@pytest.mark.parametrize("already_open", [True, False])
+def test_helper_opens_required_folder_only_when_missing(already_open):
+    opening = taskbar_pin._SCRIPT.split("$window = $null", 1)[1].split("if (!$window) { throw", 1)[0]
+    harness = r'''
+$folder = 'C:\Test App'
+$script:calls = 0
+$script:opened = 0
+$shell = New-Object PSObject
+$shell | Add-Member ScriptMethod Windows {
+    $script:calls++
+    if ($script:alreadyOpen -or $script:opened -gt 0) {
+        return [pscustomobject]@{ Document = [pscustomobject]@{ Folder = [pscustomobject]@{ Self = [pscustomobject]@{ Path = $folder } } } }
+    }
+}
+function Start-Process($FilePath, $ArgumentList) {
+    if ($ArgumentList -ne ('"' + $folder + '"')) { throw 'Incorrect Explorer folder argument' }
+    $script:opened++
+}
+function Start-Sleep($Milliseconds) { }
+''' + f"\n$script:alreadyOpen = ${str(already_open).lower()}\n$window = $null" + opening + r'''
+if (!$window) { throw 'Explorer window was not found' }
+Write-Output $script:opened
+'''
+    encoded = base64.b64encode(harness.encode("utf-16le")).decode("ascii")
+    result = subprocess.run(["powershell.exe", "-NoProfile", "-EncodedCommand", encoded], text=True, capture_output=True, timeout=15)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == ("0" if already_open else "1")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="PowerShell integration test")
 @pytest.mark.parametrize("activate_after,expected_attempts", [(1, 1), (3, 3), (99, 20)])
 def test_explorer_focus_retries_and_stops_without_clicking(activate_after, expected_attempts):
     function = taskbar_pin._SCRIPT.split("function Ensure-ExplorerForeground {", 1)[1].split("\nEnsure-ExplorerForeground", 1)[0]
