@@ -33,3 +33,5 @@ pytest-cache-files-*/
 /Tests/__pycache__
 bin/
 obj/
+exe_builder/__pycache__/main.cpython-310.pyc
+*.cpython-313*.pyc
