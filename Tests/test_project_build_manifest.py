@@ -117,3 +117,30 @@ def test_invalid_manifest_is_rejected(tmp_path, payload, error):
 
     with pytest.raises(ProjectBuildManifestError, match=error):
         load_project_build_manifest(tmp_path)
+
+
+def test_companion_paths_and_data_are_resolved_from_project(tmp_path):
+    import os
+    project = tmp_path / "project"
+    project.mkdir()
+    companion = tmp_path / "companion"
+    companion.mkdir()
+    (companion / "assets").mkdir()
+    write_manifest(project, {"schema_version": 1, "pyinstaller": {
+        "search_paths": ["../companion"],
+        "data_files": [{"source": "../companion/assets", "destination": "assets"}],
+    }})
+    args = load_project_build_manifest(project).pyinstaller_args()
+    assert args == [f"--paths={companion}", f"--add-data={companion / 'assets'}{os.pathsep}assets"]
+
+
+def test_missing_companion_is_rejected(tmp_path):
+    write_manifest(tmp_path, {"schema_version": 1, "pyinstaller": {"search_paths": ["../missing"]}})
+    with pytest.raises(ProjectBuildManifestError, match="Search path is not a directory"):
+        load_project_build_manifest(tmp_path)
+
+
+def test_data_destination_cannot_escape_bundle(tmp_path):
+    write_manifest(tmp_path, {"schema_version": 1, "pyinstaller": {"data_files": [{"source": ".", "destination": "../outside"}]}})
+    with pytest.raises(ProjectBuildManifestError, match="relative bundle path"):
+        load_project_build_manifest(tmp_path)

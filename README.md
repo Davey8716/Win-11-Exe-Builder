@@ -178,6 +178,13 @@ supports only validated Python module names:
 }
 ```
 
+The manifest also accepts `search_paths` (source directories relative to the
+project root) and `data_files` (objects with `source` and `destination` fields).
+For example, `"search_paths": ["../companion"]` makes a sibling package
+available to PyInstaller, while `"data_files": [{"source": "../companion/assets",
+"destination": "assets"}]` bundles its assets. Sources are resolved relative
+to the project root; destinations are relative to the bundled application.
+
 `hidden_imports` maps to PyInstaller's `--hidden-import` option. `collect_all`
 maps to `--collect-all`, which includes the package's submodules, data files,
 and binaries. `exclude_modules` maps to `--exclude-module`; exclusions override
