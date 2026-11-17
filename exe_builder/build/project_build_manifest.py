@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +22,8 @@ class ProjectBuildManifest:
     hidden_imports: tuple[str, ...] = ()
     collect_all: tuple[str, ...] = ()
     exclude_modules: tuple[str, ...] = ()
+    search_paths: tuple[str, ...] = ()
+    data_files: tuple[tuple[str, str], ...] = ()
 
     def pyinstaller_args(self):
         excluded = set(self.exclude_modules)
@@ -32,6 +35,8 @@ class ProjectBuildManifest:
                 if name not in excluded
             ),
             *(f"--exclude-module={name}" for name in self.exclude_modules),
+            *(f"--paths={path}" for path in self.search_paths),
+            *(f"--add-data={source}{os.pathsep}{destination}" for source, destination in self.data_files),
         ]
 
 
@@ -69,7 +74,7 @@ def load_project_build_manifest(project_root):
     _require_object(pyinstaller, "pyinstaller")
     _reject_unknown_keys(
         pyinstaller,
-        {"hidden_imports", "collect_all", "exclude_modules"},
+        {"hidden_imports", "collect_all", "exclude_modules", "search_paths", "data_files"},
         "pyinstaller",
     )
 
@@ -77,6 +82,8 @@ def load_project_build_manifest(project_root):
         hidden_imports=_module_names(pyinstaller, "hidden_imports"),
         collect_all=_module_names(pyinstaller, "collect_all"),
         exclude_modules=_module_names(pyinstaller, "exclude_modules"),
+        search_paths=_search_paths(pyinstaller, Path(project_root)),
+        data_files=_data_files(pyinstaller, Path(project_root)),
     )
 
 
@@ -112,3 +119,39 @@ def _module_names(pyinstaller, field):
         seen.add(value)
         names.append(value)
     return tuple(names)
+
+
+def _search_paths(config, root):
+    values = config.get("search_paths", [])
+    if not isinstance(values, list):
+        raise ProjectBuildManifestError("pyinstaller.search_paths must be an array.")
+    result = []
+    for value in values:
+        if not isinstance(value, str) or not value.strip():
+            raise ProjectBuildManifestError("Each search path must be a non-empty string.")
+        path = (root / value).resolve()
+        if not path.is_dir():
+            raise ProjectBuildManifestError(f"Search path is not a directory: {value}")
+        result.append(str(path))
+    return tuple(result)
+
+
+def _data_files(config, root):
+    values = config.get("data_files", [])
+    if not isinstance(values, list):
+        raise ProjectBuildManifestError("pyinstaller.data_files must be an array.")
+    result = []
+    for item in values:
+        if not isinstance(item, dict) or set(item) != {"source", "destination"}:
+            raise ProjectBuildManifestError("Each data file must specify source and destination.")
+        source, destination = item["source"], item["destination"]
+        if not isinstance(source, str) or not source.strip() or not isinstance(destination, str) or not destination.strip():
+            raise ProjectBuildManifestError("Data source and destination must be non-empty strings.")
+        dest = Path(destination)
+        if dest.is_absolute() or dest.drive or ".." in dest.parts or os.pathsep in destination:
+            raise ProjectBuildManifestError("Data destination must be a relative bundle path.")
+        path = (root / source).resolve()
+        if not path.exists():
+            raise ProjectBuildManifestError(f"Data source does not exist: {source}")
+        result.append((str(path), destination))
+    return tuple(result)
