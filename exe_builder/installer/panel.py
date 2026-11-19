@@ -198,8 +198,9 @@ class InstallerPanel(QWidget):
             self.statuses.append(status)
             if index < 9:
                 button = QPushButton("Continue" if index else "Load setup and continue")
+                button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
                 button.clicked.connect(lambda checked=False, index=index: self.advance(index))
-                page_layout.addWidget(button)
+                page_layout.addWidget(button, alignment=Qt.AlignRight)
                 self.continue_buttons.append(button)
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
