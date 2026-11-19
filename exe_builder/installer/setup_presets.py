@@ -23,7 +23,7 @@ BOOL_FIELDS = {
     "files_page": ("launch_after_install",),
     "shortcuts_page": ("no_start_menu_folder", "allow_folder_change", "allow_no_folder",
                        "website_shortcut", "desktop_shortcut"),
-    "uninstaller_page": ("create_uninstaller", "register_app", "uninstall_shortcut"),
+    "uninstaller_page": ("create_uninstaller", "register_app"),
     "install_mode_page": ("administrative_mode", "ask_at_startup", "allow_command_line_override"),
     "compiler_page": ("encrypt_files",),
 }
@@ -49,10 +49,9 @@ def capture_settings(window):
 def migrate_settings(settings):
     if isinstance(settings, dict) and "shortcuts_page.uninstall_shortcut" in settings:
         settings = dict(settings)
-        old = settings.pop("shortcuts_page.uninstall_shortcut")
+        settings.pop("shortcuts_page.uninstall_shortcut")
         settings.setdefault("uninstaller_page.create_uninstaller", True)
         settings.setdefault("uninstaller_page.register_app", True)
-        settings.setdefault("uninstaller_page.uninstall_shortcut", old)
     return settings
 
 

@@ -172,7 +172,7 @@ class SetupConfig:
                                   desktop=s.desktop_shortcut.isChecked()),
                    uninstaller=dict(enabled=w.uninstaller_page.create_uninstaller.isChecked(),
                                     register=w.uninstaller_page.register_app.isChecked(),
-                                    shortcut=w.uninstaller_page.uninstall_shortcut.isChecked()),
+                                    shortcut=False),
                    documents=dict(license=d.license_input.text().strip(), before=d.before_input.text().strip(),
                                   after=d.after_input.text().strip()),
                    mode=m.selected_mode(), ask_mode=m.ask_at_startup.isChecked(),

@@ -119,7 +119,7 @@ class InstallerPanel(QWidget):
         self.folder_page = ApplicationFolderPage()
         self.files_page = ApplicationFilesPage()
         self.shortcuts_page = ApplicationShortcutsPage()
-        self.uninstaller_page = ApplicationUninstallerPage(self.shortcuts_page)
+        self.uninstaller_page = ApplicationUninstallerPage()
         self.documentation_page = ApplicationDocumentationPage(defer_validation=True)
         self.install_mode_page = SetupInstallModePage()
         self.compiler_page = CompilerSettingsPage(defer_validation=True)

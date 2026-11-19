@@ -181,7 +181,6 @@ class FinishSetupPage(QWidget):
             ("Application Uninstaller", [
                 f"Create uninstaller: {yes_no(config.uninstaller['enabled'])}",
                 f"Show in Windows Installed apps: {yes_no(config.uninstaller['enabled'] and config.uninstaller['register'])}",
-                f"Start Menu uninstall shortcut: {yes_no(config.uninstaller['enabled'] and config.uninstaller['shortcut'])}{inactive}",
                 "Files added or changed by the user will be kept.",
             ]),
             ("Application Documentation", [
