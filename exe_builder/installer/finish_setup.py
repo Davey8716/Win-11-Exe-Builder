@@ -81,7 +81,8 @@ class FinishSetupPage(QWidget):
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.status)
         self.progress = QProgressBar()
-        self.progress.setTextVisible(False)
+        self.progress.setRange(0, 100)
+        self.progress.setFormat("%p%")
         self.progress.setValue(0)
         layout.addWidget(self.progress)
         buttons = QHBoxLayout()
@@ -128,7 +129,7 @@ class FinishSetupPage(QWidget):
         self.summary_scroll.verticalScrollBar().setValue(0)
         if self.outcome is None:
             self.status.setText("Ready to build. Click Build Setup to create your installer.")
-            self.progress.setRange(0, 1)
+            self.progress.setRange(0, 100)
             self.progress.setValue(0)
         self.build_button.setText("Build Again" if self.output else "Build Setup")
         self.update_actions(build_error=build_error)
@@ -280,8 +281,10 @@ class FinishSetupPage(QWidget):
         self.status.setStyleSheet("color: white;")
         self.details.clear()
         self.details_toggle.setChecked(True)
-        self.progress.setRange(0, 0)
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
         self.worker = BuildThread(config, self)
+        self.worker.progress.connect(self.update_progress)
         self.worker.stage.connect(self.status.setText)
         self.worker.log.connect(self.append_build_log)
         self.worker.succeeded.connect(self.on_success)
@@ -295,6 +298,10 @@ class FinishSetupPage(QWidget):
     def append_build_log(self, text):
         if text and not self._cancelling:
             self.details.appendPlainText(text)
+
+    def update_progress(self, value):
+        if not self._cancelling:
+            self.progress.setValue(value)
 
     def on_success(self, output):
         self.output = output
@@ -319,8 +326,7 @@ class FinishSetupPage(QWidget):
         self.status.setText("Build cancelled. Your settings are preserved.")
 
     def on_stopped(self):
-        self.progress.setRange(0, 1)
-        self.progress.setValue(1 if self.outcome == "success" else 0)
+        self.progress.setValue(100 if self.outcome == "success" else 0)
         self.build_button.setText("Build Again" if self.output else "Retry Build")
         self.busy_changed.emit(False)
         self.update_actions()
