@@ -4,7 +4,7 @@ import os
 from PySide6.QtCore import Signal, Qt
 from PySide6.QtWidgets import (
     QCheckBox, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QPlainTextEdit,
-    QProgressBar, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
 
 from .build_setup import BuildThread
@@ -66,16 +66,9 @@ class FinishSetupPage(QWidget):
         intro = QLabel("Build a setup EXE here, then share it or run it to install your application.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
-        self.summary = QLabel()
-        self.summary.setTextFormat(Qt.TextFormat.PlainText)
-        self.summary.setWordWrap(True)
-        self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.summary.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.summary.setMargin(10)
-        self.summary_scroll = QScrollArea()
-        self.summary_scroll.setWidgetResizable(True)
-        self.summary_scroll.setWidget(self.summary)
-        layout.addWidget(self.summary_scroll, 1)
+        self.summary = QPlainTextEdit()
+        self.summary.setReadOnly(True)
+        layout.addWidget(self.summary, 1)
         self.status = QLabel("Ready to build.")
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
@@ -113,7 +106,7 @@ class FinishSetupPage(QWidget):
         self.update_actions()
 
     def show_build_details(self, visible):
-        self.summary_scroll.setVisible(not visible)
+        self.summary.setVisible(not visible)
         self.details.setVisible(visible)
 
     @property
@@ -123,10 +116,10 @@ class FinishSetupPage(QWidget):
     def prepare(self, build_error=None):
         try:
             config = SetupConfig.from_window(self.window)
-            self.summary.setText(self.summary_text(config))
+            self.summary.setPlainText(self.summary_text(config))
         except Exception as error:
-            self.summary.setText(str(error))
-        self.summary_scroll.verticalScrollBar().setValue(0)
+            self.summary.setPlainText(str(error))
+        self.summary.verticalScrollBar().setValue(0)
         if self.outcome is None:
             self.status.setText("Ready to build. Click Build Setup to create your installer.")
             self.progress.setRange(0, 100)
