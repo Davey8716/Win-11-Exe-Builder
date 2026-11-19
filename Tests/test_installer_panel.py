@@ -50,6 +50,60 @@ def populate(panel, tmp_path):
     return exe
 
 
+def test_application_name_sync_tracks_exe_and_preserves_custom_folders(panel):
+    info = panel.info_page
+    assert not info.sync_exe_name.isChecked()
+    info.name_input.setText("Custom App")
+    panel.files_page.executable_input.setText(r"C:\builds\Tool_Python3.14_2026-11-19_1430.exe")
+    assert info.name_input.text() == "Custom App"
+    info.sync_exe_name.setChecked(True)
+    expected = "Tool_Python3.14_2026-11-19_1430"
+    assert info.name_input.text() == expected
+    assert info.name_input.isReadOnly()
+    assert panel.folder_page.folder_input.text() == expected
+    assert panel.shortcuts_page.folder_input.text() == expected
+    for page in (panel.folder_page, panel.shortcuts_page):
+        page.folder_input.setText("Custom Folder")
+        page.mark_folder_edited("Custom Folder")
+    panel.files_page.executable_input.setText(r"C:\builds\Next.EXE")
+    assert info.name_input.text() == "Next"
+    assert panel.folder_page.folder_input.text() == "Custom Folder"
+    assert panel.shortcuts_page.folder_input.text() == "Custom Folder"
+    info.sync_exe_name.setChecked(False)
+    assert not info.name_input.isReadOnly()
+    assert info.name_input.text() == "Next"
+    info.name_input.setText("Manual")
+    assert panel.files_page.executable_input.text().endswith("Next.EXE")
+    info.sync_exe_name.setChecked(True)
+    panel.files_page.executable_input.clear()
+    assert info.name_input.text() == ""
+    assert not info.sync_hint.isHidden()
+
+
+def test_application_name_sync_preset_round_trip_and_legacy(panel, tmp_path):
+    from exe_builder.installer.setup_presets import restore_settings
+
+    populate(panel, tmp_path)
+    panel.info_page.sync_exe_name.setChecked(True)
+    settings = capture_settings(panel)
+    preset = panel.preset_store.save("Synced", settings)
+    saved = panel.preset_store.load(preset["id"])["settings"]
+    panel.info_page.sync_exe_name.setChecked(False)
+    panel.info_page.name_input.setText("Other")
+    saved["info_page.name_input"] = "Stale name"
+    restore_settings(panel, saved)
+    assert panel.info_page.sync_exe_name.isChecked()
+    assert panel.info_page.name_input.isReadOnly()
+    assert panel.info_page.name_input.text() == "App"
+    legacy = dict(settings)
+    legacy.pop("info_page.sync_exe_name")
+    legacy["info_page.name_input"] = "Legacy name"
+    restore_settings(panel, legacy)
+    assert not panel.info_page.sync_exe_name.isChecked()
+    assert not panel.info_page.name_input.isReadOnly()
+    assert panel.info_page.name_input.text() == "Legacy name"
+
+
 def test_python_selection_invalidates_readiness_and_updates_summary(panel, tmp_path):
     populate(panel, tmp_path)
     assert panel.finish_page.build_button.isEnabled()

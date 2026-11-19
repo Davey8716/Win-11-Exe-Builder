@@ -19,6 +19,7 @@ TEXT_FIELDS = {
     "compiler_page": ("output_folder_input", "filename_input", "icon_input"),
 }
 BOOL_FIELDS = {
+    "info_page": ("sync_exe_name",),
     "folder_page": ("allow_change",),
     "files_page": ("launch_after_install",),
     "shortcuts_page": ("no_start_menu_folder", "allow_folder_change", "allow_no_folder",
@@ -48,6 +49,9 @@ def capture_settings(window):
 
 
 def migrate_settings(settings):
+    if isinstance(settings, dict):
+        settings = dict(settings)
+        settings.setdefault("info_page.sync_exe_name", False)
     if isinstance(settings, dict) and "shortcuts_page.uninstall_shortcut" in settings:
         settings = dict(settings)
         settings.pop("shortcuts_page.uninstall_shortcut")
@@ -107,6 +111,7 @@ def restore_settings(window, settings):
         window.compiler_page.remove_password_requirement.setChecked(False)
     finally:
         del blockers
+    window.info_page.set_executable(window.files_page.executable_input.text())
     window.folder_page.update_location()
     window.shortcuts_page.website_input.setText(window.info_page.website_input.text())
     window.shortcuts_page.update_folder_controls()
