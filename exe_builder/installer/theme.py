@@ -56,7 +56,7 @@ def installer_stylesheet():
         QProgressBar {{ border: 1px solid black; border-radius: 3px;
             background: #3c3c3c; color: white; text-align: center; min-height: 18px; }}
         QProgressBar::chunk {{ background: {SUCCESS}; }}
-        QWizardPage, QFrame#uninstallContent {{ background: {PANEL};
+        QWizardPage {{ background: {PANEL};
             border: 2px solid black; border-radius: 6px; }}
         QLabel#installerHeading {{ font-size: 14pt; font-weight: 700; }}
         QScrollArea {{ border: 0; }}
