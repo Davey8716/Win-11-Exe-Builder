@@ -69,6 +69,22 @@ def test_guided_progression_and_readiness(panel, tmp_path):
     assert qcolor_name(Colors.ERROR) in panel.frames[1].styleSheet()
 
 
+def test_build_validation_uses_neutral_colour_before_result(panel, tmp_path, monkeypatch):
+    monkeypatch.setattr("exe_builder.installer.validation.importlib.util.find_spec", lambda name: object())
+    populate(panel, tmp_path)
+    panel._reachable = 9
+    panel.nav.setCurrentRow(9)
+    monkeypatch.setattr(panel.finish_page, "build_validated", Mock())
+    panel.finish_page.build_button.click()
+    assert panel._validation_pending
+    assert qcolor_name(Colors.MUTED_BORDER) in panel.frames[9].styleSheet()
+    assert qcolor_name(Colors.MUTED_BORDER) in panel.finish_page.status.styleSheet()
+    wait_validation(panel)
+    assert qcolor_name(Colors.SUCCESS) in panel.frames[9].styleSheet()
+    assert qcolor_name(Colors.SUCCESS) in panel.finish_page.status.styleSheet()
+    panel.finish_page.build_validated.assert_called_once()
+
+
 def test_dependencies_and_missing_supporting_files_block_build(panel, tmp_path, monkeypatch):
     populate(panel, tmp_path)
     panel.files_page.add_paths([str(tmp_path / "missing.dll")], "file")
