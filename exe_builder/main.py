@@ -131,12 +131,12 @@ PATH_ENTRY_ROW_SPACING = 3
 SELECTOR_SECTION_ROW_SPACING = 3
 SECTION_NAV_STYLE = (
     "QListWidget { background: #19232d; border: 0; padding: 4px 0; "
-    "color: #ecf3fa; font: bold 12pt 'Rubik UI'; } "
+    "color: white; font: bold 12pt 'Rubik UI'; } "
     "QListWidget::item { height: 38px; padding-left: 14px; border-left: 4px solid transparent; } "
     "QListWidget::item:selected { background: #263a4d; color: white; border-left-color: #4a6fa8; } "
     "QListWidget::item:hover:!selected { background: #24313e; } "
-    "QListWidget::item:disabled { color: #71808c; background: transparent; } "
-    "QListWidget::item:selected:disabled { color: #71808c; background: transparent; }"
+    "QListWidget::item:disabled { color: white; background: transparent; } "
+    "QListWidget::item:selected:disabled { color: white; background: transparent; }"
 )
 SAVED_SETUP_COMBO_BOX_STYLE = COMBO_BOX_STYLE + """
     QComboBox { font: bold 12pt 'Rubik UI'; }
