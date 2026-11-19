@@ -153,6 +153,17 @@ class PresetStore:
         validate_settings(data.get("settings"))
         return data
 
+    def delete(self, preset_id):
+        for path in self.root.glob("*.json"):
+            try:
+                data = self._read(path)
+            except (OSError, ValueError):
+                continue
+            if data["id"] == preset_id:
+                path.unlink()
+                return
+        raise ValueError("Saved setup could not be found or read.")
+
     def load(self, preset_id):
         for path in self.root.glob("*.json"):
             try:

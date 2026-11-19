@@ -38,6 +38,71 @@ def panel(tmp_path):
     app.processEvents()
 
 
+def test_delete_selected_setup_preserves_forms_and_other_presets(panel, monkeypatch):
+    assert not panel.delete_setup_button.isEnabled()
+    settings = capture_settings(panel)
+    first = panel.preset_store.save("First", settings)
+    other = panel.preset_store.save("Other", settings)
+    panel.refresh_presets(first["id"])
+    panel.active_preset_id = first["id"]
+    panel.active_preset_name = first["name"]
+    panel.info_page.name_input.setText("Unsaved changes")
+    before = capture_settings(panel)
+    assert panel.delete_setup_button.isEnabled()
+    monkeypatch.setattr(panel, "confirm_delete_setup", lambda name: False)
+    panel.delete_setup_button.click()
+    assert panel.preset_store.load(first["id"])
+    monkeypatch.setattr(panel, "confirm_delete_setup", lambda name: name == "First")
+    panel.delete_setup_button.click()
+    assert capture_settings(panel) == before
+    assert panel.active_preset_id is None
+    assert panel.active_preset_name == ""
+    assert panel.preset_dropdown.currentData() is None
+    assert not panel.delete_setup_button.isEnabled()
+    reopened = PresetStore(panel.preset_store.root)
+    assert [item["id"] for item in reopened.list_presets()[0]] == [other["id"]]
+
+
+def test_delete_setup_failure_and_busy_guard(panel, monkeypatch):
+    preset = panel.preset_store.save("Keep", capture_settings(panel))
+    panel.refresh_presets(preset["id"])
+    monkeypatch.setattr(panel, "confirm_delete_setup", lambda name: True)
+    monkeypatch.setattr(panel.preset_store, "delete", Mock(side_effect=PermissionError("Access denied")))
+    panel.delete_setup_button.click()
+    assert panel.preset_dropdown.currentData() == preset["id"]
+    assert "Access denied" in panel.preset_warning.text()
+    panel.finish_page.worker = Mock()
+    panel.finish_page.worker.isRunning.return_value = True
+    panel.update_delete_setup_action()
+    assert not panel.delete_setup_button.isEnabled()
+    panel.preset_store.delete.reset_mock()
+    panel.delete_selected_setup()
+    panel.preset_store.delete.assert_not_called()
+    panel.finish_page.worker = None
+
+
+@pytest.mark.parametrize("action", ["yes", "cancel", "escape", "close"])
+def test_delete_setup_confirmation(panel, action):
+    from PySide6.QtCore import QTimer, Qt
+    from PySide6.QtWidgets import QMessageBox
+
+    def respond():
+        dialog = panel.findChild(QMessageBox)
+        assert dialog is not None
+        assert "Selected setup" in dialog.text()
+        assert dialog.defaultButton() is dialog.button(QMessageBox.StandardButton.Cancel)
+        if action == "escape":
+            QTest.keyClick(dialog, Qt.Key.Key_Escape)
+        elif action == "close":
+            dialog.close()
+        else:
+            button = QMessageBox.StandardButton.Yes if action == "yes" else QMessageBox.StandardButton.Cancel
+            dialog.button(button).click()
+
+    QTimer.singleShot(0, respond)
+    assert panel.confirm_delete_setup("Selected setup") == (action == "yes")
+
+
 def populate(panel, tmp_path):
     exe = tmp_path / "App.exe"
     exe.write_bytes(b"MZfixture")

@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QPushButton, QRadioButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
-    QSizePolicy,
+    QSizePolicy, QMessageBox,
 )
 
 from .theme import installer_stylesheet
@@ -16,7 +16,7 @@ from .application_uninstaller import ApplicationUninstallerPage
 from .application_documentation import ApplicationDocumentationPage
 from .setup_install_mode import SetupInstallModePage
 from .compiler_settings import CompilerSettingsPage
-from .finish_setup import FinishSetupPage
+from .finish_setup import FinishSetupPage, style_white_dialog
 from .setup_config import SetupConfig
 from .validation import PENDING, ValidationCoordinator
 from .setup_presets import PresetStore, capture_settings, restore_settings
@@ -113,6 +113,11 @@ class InstallerPanel(QWidget):
         layout.addWidget(intro)
         self.preset_dropdown = QComboBox()
         layout.addWidget(self.preset_dropdown)
+        self.delete_setup_button = QPushButton("Delete this current chosen setup")
+        self.delete_setup_button.setEnabled(False)
+        self.delete_setup_button.clicked.connect(self.delete_selected_setup)
+        self.preset_dropdown.currentIndexChanged.connect(self.update_delete_setup_action)
+        layout.addWidget(self.delete_setup_button)
         self.preset_warning = QLabel()
         self.preset_warning.setWordWrap(True)
         layout.addWidget(self.preset_warning)
@@ -292,6 +297,7 @@ class InstallerPanel(QWidget):
 
     def _render_validation(self):
         busy = self.finish_page.busy
+        self.update_delete_setup_action()
         build_error = self._build_error
         for i, (name, _) in enumerate(self.sections):
             error = self._errors[i] if i < 9 else build_error
@@ -370,6 +376,42 @@ class InstallerPanel(QWidget):
         if not busy and getattr(self.host, "_installer_close_pending", False):
             self.host.close()
 
+
+    def update_delete_setup_action(self):
+        self.delete_setup_button.setEnabled(
+            bool(self.preset_dropdown.currentData())
+            and not self.finish_page.busy)
+
+    def confirm_delete_setup(self, name):
+        dialog = QMessageBox(self)
+        dialog.setOption(QMessageBox.Option.DontUseNativeDialog, True)
+        dialog.setWindowTitle("Delete Saved Setup")
+        dialog.setTextFormat(Qt.TextFormat.PlainText)
+        dialog.setText(f"Delete this saved setup?\n\n{name}")
+        dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
+        dialog.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        dialog.setEscapeButton(QMessageBox.StandardButton.Cancel)
+        style_white_dialog(dialog)
+        result = dialog.exec()
+        dialog.deleteLater()
+        return result == QMessageBox.StandardButton.Yes
+
+    def delete_selected_setup(self):
+        preset_id = self.preset_dropdown.currentData()
+        if not preset_id or self.finish_page.busy:
+            return
+        if not self.confirm_delete_setup(self.preset_dropdown.currentText()):
+            return
+        try:
+            self.preset_store.delete(preset_id)
+        except (OSError, ValueError) as error:
+            self.preset_warning.setText(f"Could not delete saved setup: {error}")
+            self.preset_warning.setVisible(True)
+            return
+        if self.active_preset_id == preset_id:
+            self.active_preset_id = None
+            self.active_preset_name = ""
+        self.refresh_presets()
 
     def refresh_presets(self, selected_id=None):
         self.preset_dropdown.clear()
