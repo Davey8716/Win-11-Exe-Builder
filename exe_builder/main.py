@@ -137,8 +137,8 @@ SECTION_NAV_STYLE = (
     "QListWidget::item { height: 38px; padding-left: 14px; border-left: 4px solid transparent; } "
     "QListWidget::item:selected { background: #263a4d; color: white; border-left-color: #4a6fa8; } "
     "QListWidget::item:hover:!selected { background: #24313e; } "
-    "QListWidget::item:disabled { color: white; background: transparent; } "
-    "QListWidget::item:selected:disabled { color: white; background: transparent; }"
+    f"QListWidget::item:disabled {{ color: {qcolor_name(Colors.BUILD_DISABLED_TEXT)}; background: transparent; }} "
+    f"QListWidget::item:selected:disabled {{ color: {qcolor_name(Colors.BUILD_DISABLED_TEXT)}; background: transparent; }}"
 )
 SAVED_SETUP_COMBO_BOX_STYLE = COMBO_BOX_STYLE + """
     QComboBox { font: bold 12pt 'Rubik UI'; }

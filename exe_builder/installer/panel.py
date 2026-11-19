@@ -378,9 +378,11 @@ class InstallerPanel(QWidget):
             if self.statuses[i].styleSheet() != style:
                 self.statuses[i].setStyleSheet(style)
             item = self.nav.item(i)
-            if item.foreground().color() != Colors.WHITE:
-                item.setForeground(Colors.WHITE)
-            flags = item.flags() | Qt.ItemIsEnabled if self._can_navigate(i) else item.flags() & ~Qt.ItemIsEnabled
+            can_navigate = self._can_navigate(i)
+            text_color = Colors.WHITE if can_navigate else Colors.BUILD_DISABLED_TEXT
+            if item.foreground().color() != text_color:
+                item.setForeground(text_color)
+            flags = item.flags() | Qt.ItemIsEnabled if can_navigate else item.flags() & ~Qt.ItemIsEnabled
             if item.flags() != flags:
                 item.setFlags(flags)
             if i < 9:
