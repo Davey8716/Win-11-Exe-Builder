@@ -331,6 +331,44 @@ def test_password_checkbox_keeps_compiler_layout_stable(panel, height, tmp_path,
     panel.hide()
 
 
+def test_empty_password_blocks_compiler_progression(panel, tmp_path, monkeypatch):
+    monkeypatch.setattr("exe_builder.installer.validation.probe_python", lambda python: "3.14.10")
+    populate(panel, tmp_path)
+    panel._reachable = 9
+    panel.nav.setCurrentRow(8)
+    compiler = panel.compiler_page
+
+    for password in ("", "secret", "", " "):
+        compiler.encrypt_files.setChecked(True)
+        compiler.password_input.setText(password)
+        panel.refresh()
+        wait_validation(panel)
+        missing = not password
+        assert compiler.needs_password() is missing
+        assert compiler.is_complete() is not missing
+        assert panel.continue_buttons[8].isEnabled() is not missing
+        assert panel.finish_page.build_button.isEnabled() is not missing
+        color = Colors.ERROR if missing else Colors.SUCCESS
+        assert qcolor_name(color) in panel.frames[8].styleSheet()
+        if missing:
+            assert "Enter a password" in compiler.validation_label.text()
+            assert "Enter a password" in panel.build_error()
+            panel.advance(8)
+            wait_validation(panel)
+            assert panel.nav.currentRow() == 8
+
+    compiler.password_input.clear()
+    compiler.encrypt_files.setChecked(False)
+    panel.refresh()
+    wait_validation(panel)
+    assert not compiler.needs_password()
+    assert panel.continue_buttons[8].isEnabled()
+    assert qcolor_name(Colors.SUCCESS) in panel.frames[8].styleSheet()
+    panel.continue_buttons[8].click()
+    wait_validation(panel)
+    assert panel.nav.currentRow() == 9
+
+
 def test_encryption_checkbox_controls_password_entry_and_visibility(panel):
     from exe_builder.installer.setup_config import SetupConfig
 
