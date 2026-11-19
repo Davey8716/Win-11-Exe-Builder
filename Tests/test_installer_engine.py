@@ -171,18 +171,42 @@ class SetupTests(unittest.TestCase):
         self.assertFalse(wizard.desktop.isVisible())
         wizard.close()
 
-    def test_installer_light_theme_overrides_dark_palette_on_every_page(self):
+    def test_shared_theme_resolves_standalone_and_builder_assets(self):
+        from exe_builder.installer.theme import asset_path
+        from exe_builder.ui.styles import Colors, qcolor_name
+        from exe_builder.installer import theme
+        self.assertEqual(theme.WINDOW, qcolor_name(Colors.WINDOW))
+        self.assertEqual(theme.PANEL, qcolor_name(Colors.PANEL_BG))
+        self.assertEqual(theme.BUTTON, qcolor_name(Colors.TITLE_BG))
+        self.assertEqual(theme.SUCCESS, qcolor_name(Colors.SUCCESS))
+        self.assertTrue(Path(asset_path("check_black.svg")).is_file())
+        with patch.object(sys, "_MEIPASS", str(self.root), create=True):
+            (self.root / "Icons").mkdir()
+            self.assertEqual(asset_path("check_black.svg"), (self.root / "Icons/check_black.svg").as_posix())
+            (self.root / "theme_assets").mkdir()
+            self.assertEqual(asset_path("check_black.svg"), (self.root / "theme_assets/check_black.svg").as_posix())
+
+    def test_installer_dark_theme_applies_on_every_page(self):
         from PySide6.QtGui import QColor, QPalette
         from PySide6.QtWidgets import QCheckBox, QWidget, QWizard
 
         previous_palette = APP.palette()
         previous_style = APP.style().objectName()
+        previous_sheet = APP.styleSheet()
+        previous_font = APP.font()
         hints = APP.styleHints()
         previous_scheme = hints.colorScheme()
-        self.addCleanup(APP.setPalette, previous_palette)
-        self.addCleanup(APP.setStyle, previous_style)
-        if hasattr(hints, "setColorScheme"):
-            self.addCleanup(hints.setColorScheme, previous_scheme)
+
+        def restore_theme():
+            APP.setStyleSheet("")
+            APP.setStyle(previous_style)
+            APP.setPalette(previous_palette)
+            APP.setFont(previous_font)
+            if hasattr(hints, "setColorScheme"):
+                hints.setColorScheme(previous_scheme)
+            APP.setStyleSheet(previous_sheet)
+
+        self.addCleanup(restore_theme)
         dark = QPalette(previous_palette)
         for role in (QPalette.ColorRole.Window, QPalette.ColorRole.Base, QPalette.ColorRole.Button):
             dark.setColor(role, QColor("#202020"))
@@ -223,8 +247,8 @@ class SetupTests(unittest.TestCase):
                     for background, foreground in ((QPalette.ColorRole.Window, QPalette.ColorRole.WindowText),
                                                    (QPalette.ColorRole.Base, QPalette.ColorRole.Text),
                                                    (QPalette.ColorRole.Button, QPalette.ColorRole.ButtonText)):
-                        self.assertGreater(palette.color(group, background).lightness(), 200)
-                        self.assertLess(palette.color(group, foreground).lightness(), 130)
+                        self.assertLess(palette.color(group, background).lightness(), 160)
+                        self.assertGreaterEqual(palette.color(group, foreground).lightness(), 170)
             for checkbox in wizard.currentPage().findChildren(QCheckBox):
                 checkbox.setChecked(True)
             if wizard.nextId() == -1:

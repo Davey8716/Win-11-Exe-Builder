@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
 )
 
+from .theme import installer_stylesheet
 from .application_info import ApplicationInfoPage
 from .application_folder import ApplicationFolderPage
 from .application_files import ApplicationFilesPage
@@ -20,8 +21,7 @@ from .setup_config import SetupConfig
 from .validation import PENDING, ValidationCoordinator
 from .setup_presets import PresetStore, capture_settings, restore_settings
 from exe_builder.ui.styles import (
-    Colors, qcolor_name, build_mode_button_font, CHECKBOX_CHECK_BLACK_ICON,
-    CHECKBOX_CHECK_DISABLED_ICON, vertical_scrollbar_style,
+    Colors, qcolor_name, build_mode_button_font, vertical_scrollbar_style,
 )
 
 
@@ -40,31 +40,11 @@ class InstallerPanel(QWidget):
         self.validation.completed.connect(self._validation_completed)
         self._build_error = "Checking installer settings..."
         self.setObjectName("installerPanel")
-        self.setStyleSheet(f"""
-            QWidget {{ background: {qcolor_name(Colors.WINDOW)}; color: white;
-                       font: bold 12pt 'Rubik UI'; }}
-            QLabel, QCheckBox {{ background: transparent; }}
-            QLineEdit, QComboBox, QListWidget, QPlainTextEdit {{
-                background: {qcolor_name(Colors.PANEL_BG)}; color: white;
-                border: 2px solid black; border-radius: 4px; padding: 5px; }}
-            QPushButton {{ background: {qcolor_name(Colors.TITLE_BG)}; color: white;
-                border: 2px solid black; border-radius: 4px; padding: 6px 9px; }}
-            QPushButton:hover {{ background: {qcolor_name(Colors.SURFACE_HOVER)}; }}
-            QPushButton:disabled {{ background: #3c3c3c; color: #aaaaaa; }}
-            QCheckBox:disabled {{ color: #aaaaaa; }}
-            QCheckBox::indicator {{ width: 14px; height: 14px; border: 2px solid #aaaaaa;
-                border-radius: 3px; background: {qcolor_name(Colors.PANEL_BG)}; }}
-            QCheckBox::indicator:checked {{ background: {qcolor_name(Colors.SUCCESS)};
-                image: url({CHECKBOX_CHECK_BLACK_ICON}); }}
-            QCheckBox::indicator:disabled {{ background: #3c3c3c; }}
-            QCheckBox::indicator:checked:disabled {{ image: url({CHECKBOX_CHECK_DISABLED_ICON}); }}
-            QRadioButton::indicator {{ width: 14px; height: 14px; border: 2px solid #aaaaaa;
-                border-radius: 8px; background: {qcolor_name(Colors.PANEL_BG)}; }}
-            QRadioButton::indicator:checked {{ background: {qcolor_name(Colors.SUCCESS)}; }}
-            QProgressBar {{ border: 1px solid black; background: #3c3c3c; }}
-            QProgressBar::chunk {{ background: {qcolor_name(Colors.SUCCESS)}; }}
-            QScrollArea {{ border: 0; }}
-        """ + vertical_scrollbar_style("QWidget#installerPanel"))
+        self.setStyleSheet(
+            installer_stylesheet()
+            + f"QWidget#installerPanel {{ background: {qcolor_name(Colors.WINDOW)}; }}"
+            + vertical_scrollbar_style("QWidget#installerPanel")
+        )
         shell = QVBoxLayout(self)
         shell.setContentsMargins(0, 0, 0, 0)
         shell.setSpacing(0)
