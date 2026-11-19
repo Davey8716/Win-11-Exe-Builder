@@ -46,6 +46,70 @@ def populate(panel, tmp_path):
     return exe
 
 
+def test_compiler_short_fields_keep_compact_widths_in_panel(panel):
+    panel._reachable = 9
+    panel.show()
+    panel.nav.setCurrentRow(8)
+    QApplication.processEvents()
+    compiler = panel.compiler_page
+    for field in (compiler.filename_input, compiler.password_input):
+        assert field.maximumWidth() == 300
+        assert field.width() == 300
+        assert field.minimumWidth() == 0
+    assert compiler.output_folder_input.maximumWidth() > 300
+    assert compiler.icon_input.maximumWidth() > 300
+    assert panel.pages.currentWidget().horizontalScrollBar().maximum() == 0
+    panel.hide()
+
+
+def test_encryption_checkbox_requires_password_and_remembers_choice(panel):
+    compiler = panel.compiler_page
+    assert not compiler.encrypt_files.isChecked()
+    assert not compiler.encrypt_files.isEnabled()
+    compiler.password_input.setText("secret")
+    assert compiler.encrypt_files.isEnabled()
+    assert compiler.encrypt_files.isChecked()
+    compiler.password_input.clear()
+    assert not compiler.encrypt_files.isEnabled()
+    assert not compiler.encrypt_files.isChecked()
+    assert capture_settings(panel)["compiler_page.encrypt_files"] is True
+    compiler.password_input.setText("secret")
+    assert compiler.encrypt_files.isChecked()
+    compiler.encrypt_files.setChecked(False)
+    compiler.password_input.setText("edited secret")
+    assert not compiler.encrypt_files.isChecked()
+    compiler.password_input.clear()
+    assert not compiler.encrypt_files.isChecked()
+    assert capture_settings(panel)["compiler_page.encrypt_files"] is False
+    compiler.password_input.setText("replacement")
+    assert compiler.encrypt_files.isEnabled()
+    assert not compiler.encrypt_files.isChecked()
+
+
+@pytest.mark.parametrize("encrypted", [False, True])
+def test_saved_encryption_choice_waits_for_password_reentry(panel, encrypted):
+    from exe_builder.installer.setup_presets import restore_settings
+    from exe_builder.installer.setup_config import SetupConfig
+
+    compiler = panel.compiler_page
+    compiler.password_input.setText("secret")
+    compiler.encrypt_files.setChecked(encrypted)
+    settings = capture_settings(panel)
+    assert "secret" not in str(settings)
+    restore_settings(panel, settings)
+    wait_validation(panel)
+    assert compiler.needs_password()
+    assert not compiler.encrypt_files.isEnabled()
+    assert not compiler.encrypt_files.isChecked()
+    assert capture_settings(panel)["compiler_page.encrypt_files"] is encrypted
+    assert not SetupConfig.from_window(panel).encrypt
+    assert ("Yes (after password re-entry)" in panel.finish_page.summary.toPlainText()) is encrypted
+    compiler.password_input.setText("reentered")
+    assert compiler.encrypt_files.isEnabled()
+    assert compiler.encrypt_files.isChecked() is encrypted
+    assert SetupConfig.from_window(panel).encrypt is encrypted
+
+
 def test_guided_progression_and_readiness(panel, tmp_path):
     assert panel._reachable == 0
     panel.advance(0)

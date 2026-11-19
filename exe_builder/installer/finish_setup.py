@@ -199,7 +199,7 @@ class FinishSetupPage(QWidget):
                                       else "Not set"),
                 "Encrypt packaged files: " + (
                     "Yes (after password re-entry)" if self.window.compiler_page.needs_password()
-                    and self.window.compiler_page.encrypt_files.isChecked() else yes_no(config.encrypt)),
+                    and self.window.compiler_page.encrypt_preference else yes_no(config.encrypt)),
             ]),
         ]
         return "\n\n".join(title + "\n" + "\n".join(rows) for title, rows in sections)

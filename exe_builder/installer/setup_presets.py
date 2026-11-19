@@ -43,6 +43,7 @@ def capture_settings(window):
         password_required=bool(window.compiler_page.password_input.text())
         or window.compiler_page.needs_password(),
     )
+    result["compiler_page.encrypt_files"] = window.compiler_page.encrypt_preference
     return result
 
 
@@ -100,6 +101,7 @@ def restore_settings(window, settings):
         for kind, path in settings["files"]:
             window.files_page.add_paths([path], kind)
         window.compiler_page.password_input.clear()
+        window.compiler_page.encrypt_preference = settings["compiler_page.encrypt_files"]
         window.compiler_page.saved_password_required = settings["password_required"]
         window.compiler_page.remove_password_requirement.setChecked(False)
     finally:
