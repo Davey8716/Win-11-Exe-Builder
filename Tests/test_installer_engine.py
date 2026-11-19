@@ -82,6 +82,65 @@ class SetupTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, message):
                         runtime.run_worker(script, {"result": str(result)}, self.root, False)
 
+    def test_worker_progress_is_readable_during_elevation_and_reset_on_retry(self):
+        import threading
+        script = self.root / "worker.ps1"
+        script.write_text("# fixture", encoding="utf-8")
+        job = {"result": str(self.root / "result.json")}
+        for admin in (False, True):
+            values = []
+            observed = threading.Event()
+
+            def progress(value):
+                values.append(value)
+                if value == 60:
+                    observed.set()
+
+            def complete(script, snapshot, directory, elevated):
+                self.assertEqual(elevated, admin)
+                path = Path(snapshot["progress"])
+                self.assertEqual(path.read_text(), "20")
+                path.write_text("60")
+                self.assertTrue(observed.wait(2), "Progress was not reported while installing")
+                path.write_text("98")
+
+            with patch.object(runtime, "_run_worker", side_effect=complete):
+                runtime.run_worker(script, job, self.root, admin, progress)
+            self.assertEqual(values[-1], 98)
+            self.assertEqual(values, sorted(set(values)))
+            self.assertNotIn(100, values)
+
+    def test_install_worker_reports_progress_for_real_file_installation(self):
+        # Redirect metadata and registry checks to this temporary fixture, and
+        # disable shortcuts and uninstall registration. No system changes.
+        metadata = self.root / "metadata"
+        script = (ROOT / "install_worker.ps1").read_text(encoding="utf-8")
+        script = script.replace(
+            "Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'EXE Setup Builder'",
+            runtime.ps_quote(metadata))
+        script = script.replace(
+            '"HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\EXESetup-$id"',
+            runtime.ps_quote(self.root / "unused-registry"))
+        script_path = self.root / "worker.ps1"
+        script_path.write_text(script, encoding="utf-8")
+        manifest = self.config.manifest()
+        manifest.update(uninstaller=dict(enabled=False, register=False, shortcut=False),
+                        shortcuts=dict(no_folder=False, desktop=False),
+                        files={"App.exe": hashlib.sha256(self.exe.read_bytes()).hexdigest()})
+        archive = self.root / "files.zip"
+        with zipfile.ZipFile(archive, "w") as package:
+            package.write(self.exe, "App.exe")
+        destination = self.root / "installed"
+        job = dict(manifest=manifest, destination=str(destination), mode="lowest",
+                   skip_start=True, desktop=False, user_programs=str(self.root / "menu"),
+                   archive=str(archive), archive_hash=hashlib.sha256(archive.read_bytes()).hexdigest(),
+                   result=str(self.root / "result.json"))
+        values = []
+        runtime.run_worker(script_path, job, self.root, False, values.append)
+        self.assertEqual((destination / "App.exe").read_bytes(), self.exe.read_bytes())
+        self.assertEqual(values, sorted(set(values)))
+        self.assertEqual(values[-1], 98)
+
     def test_file_mapping_conflicts_links_and_output_protection(self):
         assets = self.root / "assets"
         assets.mkdir()
@@ -204,6 +263,41 @@ class SetupTests(unittest.TestCase):
         self.assertFalse(wizard.desktop.isVisible())
         wizard.close()
 
+    def test_install_page_shows_live_percentage_and_completes_at_100(self):
+        import threading
+        manifest = self.config.manifest()
+        manifest.update(security={}, documents={}, files={}, mode="lowest")
+        wizard = runtime.InstallerWizard(manifest)
+        release = threading.Event()
+
+        def action(progress):
+            progress(60)
+            if not release.wait(5):
+                raise RuntimeError("Test did not release installation")
+
+        wizard.install_action = lambda: action
+        page = wizard.install_page
+        try:
+            page.initializePage()
+            deadline = time.monotonic() + 3
+            while page.progress.value() != 60 and time.monotonic() < deadline:
+                APP.processEvents()
+                time.sleep(0.01)
+            self.assertEqual((page.progress.minimum(), page.progress.maximum()), (0, 100))
+            self.assertEqual(page.progress.value(), 60)
+            self.assertTrue(page.progress.isTextVisible())
+            self.assertFalse(page.done)
+            release.set()
+            page.task.wait(5000)
+            APP.processEvents()
+            self.assertTrue(page.done)
+            self.assertEqual(page.progress.value(), 100)
+        finally:
+            release.set()
+            if page.task:
+                page.task.wait(5000)
+            wizard.close()
+
     def test_shared_theme_resolves_standalone_and_builder_assets(self):
         from exe_builder.installer.theme import asset_path
         from exe_builder.ui.styles import Colors, qcolor_name
@@ -256,7 +350,7 @@ class SetupTests(unittest.TestCase):
                         shortcuts=dict(no_folder=False, folder="Fixture", change=True, skip=True, desktop=True))
         wizard = runtime.InstallerWizard(manifest)
         self.addCleanup(wizard.close)
-        wizard.install_action = lambda: lambda: None
+        wizard.install_action = lambda: lambda progress: progress(50)
         # Include password controls without starting a password worker.
         password_page = runtime.PasswordPage(wizard)
         wizard.addPage(password_page)
@@ -316,7 +410,7 @@ class SetupTests(unittest.TestCase):
         manifest.update(security={}, documents={}, files={}, mode="lowest")
         wizard = runtime.InstallerWizard(manifest)
 
-        def fail():
+        def fail(progress):
             raise ValueError("simulated install failure")
 
         wizard.install_action = lambda: fail
