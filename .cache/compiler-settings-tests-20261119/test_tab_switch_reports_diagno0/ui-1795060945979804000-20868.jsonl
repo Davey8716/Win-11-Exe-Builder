@@ -1,0 +1,6 @@
+{"event": "session", "time": 1795060945.9803154, "python": "C:\\Users\\davey\\AppData\\Local\\Programs\\Python\\Python310\\python.exe", "version": "3.10.2 (tags/v3.10.2:a58ebcc, Jan 17 2022, 14:12:15) [MSC v.1929 64 bit (AMD64)]", "debugger": false, "pid": 20868}
+{"event": "validation_requested", "time": 1795060945.99987}
+{"event": "validation_completed", "time": 1795060946.0229738, "duration_ms": 0.7399000023724511}
+{"event": "switch_start", "time": 1795060946.0400238, "switch": 1, "section": 2}
+{"event": "switch_handler", "time": 1795060946.0410314, "switch": 1, "section": 2, "duration_ms": 0.7544999971287325}
+{"event": "event_loop_resumed", "time": 1795060946.0410314, "switch": 1, "section": 2, "duration_ms": 1.3469999976223335}
