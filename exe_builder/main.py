@@ -77,7 +77,6 @@ from exe_builder.ui.styles import (
     combo_box_popup_style,
     MAIN_FRAME_STYLE,
     TITLE_FRAME_STYLE,
-    apply_build_mode_button_state,
     build_disabled_checkbox,
     build_mode_button_font,
     button_base,
@@ -132,12 +131,12 @@ PATH_ENTRY_ROW_SPACING = 3
 SELECTOR_SECTION_ROW_SPACING = 3
 SECTION_NAV_STYLE = (
     "QListWidget { background: #19232d; border: 0; padding: 4px 0; "
-    "color: #ecf3fa; font: bold 12pt 'Rubik UI'; } "
+    "color: white; font: bold 12pt 'Rubik UI'; } "
     "QListWidget::item { height: 38px; padding-left: 14px; border-left: 4px solid transparent; } "
     "QListWidget::item:selected { background: #263a4d; color: white; border-left-color: #4a6fa8; } "
     "QListWidget::item:hover:!selected { background: #24313e; } "
-    "QListWidget::item:disabled { color: #71808c; background: transparent; } "
-    "QListWidget::item:selected:disabled { color: #71808c; background: transparent; }"
+    "QListWidget::item:disabled { color: white; background: transparent; } "
+    "QListWidget::item:selected:disabled { color: white; background: transparent; }"
 )
 SAVED_SETUP_COMBO_BOX_STYLE = COMBO_BOX_STYLE + """
     QComboBox { font: bold 12pt 'Rubik UI'; }
@@ -1340,6 +1339,7 @@ class EXEBuilderApp(QWidget):
         build_title_row_layout.addWidget(build_title_frame, alignment=Qt.AlignHCenter | Qt.AlignTop)
         build_frame_row_layout.addWidget(build_frame, alignment=Qt.AlignHCenter | Qt.AlignTop)
         self._install_python_sidebar(python_frame, build_title_frame, build_frame)
+        self._install_installer_mode()
 
         attach_tooltips(self)
         attach_path_hovers(self)
@@ -3544,32 +3544,47 @@ class EXEBuilderApp(QWidget):
         line_edit.setStyleSheet(COMBO_BOX_LINE_EDIT_STYLE)
         dropdown.setCurrentIndex(0)
 
+    def _install_installer_mode(self):
+        from exe_builder.installer.panel import InstallerPanel
+        self.installer_panel = InstallerPanel(self, navigation_style=SECTION_NAV_STYLE)
+        self.build_mode_stack.addWidget(self.installer_panel)
+        self.installer_mode_buttons = []
+        for sidebar in (self.python_navigation_sidebar, self.dotnet_navigation_sidebar):
+            button = QPushButton("Installer Builder")
+            button.setCheckable(True)
+            button.setFixedHeight(30)
+            button.setFont(build_mode_button_font())
+            button.clicked.connect(lambda: self.set_build_mode("installer"))
+            sidebar.layout().insertWidget(1, button)
+            self.installer_mode_buttons.append(button)
+        self._apply_build_mode_button_state(self.build_mode)
+
     def _apply_build_mode_button_state(self, mode):
-        """Refresh build-mode selectors for the displayed mode and build state."""
+        """Refresh all mode selectors and lock them during any build."""
+        from exe_builder.ui.styles import segmented_build_mode_button_style
         building = getattr(self, "building", False)
-        apply_build_mode_button_state(
-            self.python_mode_btn,
-            self.dotnet_mode_btn,
-            mode,
-            building,
-        )
+        pairs = [(self.python_mode_btn, "python"), (self.dotnet_mode_btn, "dotnet")]
         if hasattr(self, "dotnet_python_mode_btn"):
-            apply_build_mode_button_state(
-                self.dotnet_python_mode_btn,
-                self.dotnet_mode_sidebar_btn,
-                mode,
-                building,
-            )
+            pairs.extend(((self.dotnet_python_mode_btn, "python"),
+                          (self.dotnet_mode_sidebar_btn, "dotnet")))
+        pairs.extend((button, "installer") for button in getattr(self, "installer_mode_buttons", ()))
+        if hasattr(self, "installer_panel"):
+            pairs.extend(self.installer_panel.mode_buttons)
+        for button, button_mode in pairs:
+            button.setChecked(button_mode == mode)
+            button.setEnabled(not building)
+            button.setStyleSheet(segmented_build_mode_button_style(button_mode == mode, disabled=building))
+
     def _place_build_options_button(self, mode):
         """Keep the shared options menu in the active workflow's top header."""
-        header_layout = (
-            self.title_options_layout
-            if mode == "python" else self.dotnet_title_options_layout
-        )
-        for layout in (
-            self.title_options_layout,
-            self.dotnet_title_options_layout,
-        ):
+        headers = {
+            "python": self.title_options_layout,
+            "dotnet": self.dotnet_title_options_layout,
+        }
+        if hasattr(self, "installer_panel"):
+            headers["installer"] = self.installer_panel.title_options_layout
+        header_layout = headers[mode]
+        for layout in headers.values():
             layout.removeWidget(self.build_options_btn)
         header_layout.addWidget(self.build_options_btn)
         self.build_options_btn.show()
@@ -3583,10 +3598,21 @@ class EXEBuilderApp(QWidget):
             title.move((container.width() - title.width()) // 2, 0)
 
     def set_build_mode(self, mode, save=True):
-        if mode not in {"python", "dotnet"} or getattr(self, "building", False):
+        panel = getattr(self, "installer_panel", None)
+        diagnostics = getattr(panel, "diagnostics", None)
+        if diagnostics is None:
+            return self._set_build_mode(mode, save)
+        token = diagnostics.begin_mode(mode)
+        try:
+            return self._set_build_mode(mode, save)
+        finally:
+            diagnostics.end_mode(token)
+
+    def _set_build_mode(self, mode, save=True):
+        if mode not in {"python", "dotnet", "installer"} or getattr(self, "building", False):
             return
         self.build_mode = mode
-        self.build_mode_stack.setCurrentIndex(0 if mode == "python" else 1)
+        self.build_mode_stack.setCurrentIndex({"python": 0, "dotnet": 1, "installer": 2}[mode])
         self._place_build_options_button(mode)
         self._apply_build_mode_button_state(mode)
         self.setFixedSize(
@@ -3597,10 +3623,12 @@ class EXEBuilderApp(QWidget):
         if mode == "python":
             self.validation_controller.update_build_button()
             self.validation_controller.update_ui_state()
-        else:
+        elif mode == "dotnet":
             self._sync_dotnet_center_divider_height()
             QTimer.singleShot(0, self._sync_dotnet_center_divider_height)
             self.dotnet_publish_controller.refresh_ui()
+        else:
+            QTimer.singleShot(0, self.installer_panel, self.installer_panel.refresh)
         if save and not getattr(self, "_loading_state", False):
             self.state_ctrl.save_preferences()
 
@@ -3990,8 +4018,20 @@ class EXEBuilderApp(QWidget):
         self.env_sync_log_input.setCursorPosition(0)
 
     def closeEvent(self, event):
+        installer = getattr(self, "installer_panel", None)
+        if installer is not None and installer.finish_page.busy:
+            if not getattr(self, "_installer_close_pending", False):
+                if (not getattr(self, "suppress_exit_dialogue_enabled", False)
+                        and not self._confirm_manual_close()):
+                    event.ignore()
+                    return
+            self._installer_close_pending = True
+            installer.finish_page.cancel_build()
+            event.ignore()
+            return
         should_confirm_close = (
             not self._is_closing
+            and not getattr(self, "_installer_close_pending", False)
             and not getattr(self, "suppress_exit_dialogue_enabled", False)
         )
         if should_confirm_close and not self._confirm_manual_close():
@@ -4000,6 +4040,9 @@ class EXEBuilderApp(QWidget):
 
         self._is_closing = True
         self._stop_output_folder_monitor()
+        if installer is not None:
+            installer.refresh_timer.stop()
+            installer.validation.stop()
         self.ui_handlers.shutdown()
         self.build_controller.shutdown()
         self.environment_sync_controller.shutdown()

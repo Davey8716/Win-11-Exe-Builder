@@ -1,4 +1,4 @@
-**Updated as of 2026-11-04 for the PySide6 QtWidgets Python and C#/.NET build workflows**
+**Updated as of 2026-11-18 for the PySide6 QtWidgets Python, C#/.NET, and installer build workflows**
 
 # Win 11 → EXE Builder
 
@@ -10,12 +10,51 @@ There is also a sponsor option available if you would like to support continued 
 
 ## Overview
 
-Win 11 → Python → EXE Builder is a Windows GUI tool with two independent build modes:
+Win 11 → Python → EXE Builder is a Windows GUI tool with three independent build modes:
 
 * **Python EXE Builder** converts Python scripts and projects into standalone executable folders with PyInstaller.
 * **C# .NET Publish** publishes SDK-style C# projects with the installed .NET SDK.
+* **Installer Builder** packages an existing application EXE and supporting files into a standalone Windows setup EXE.
 
-Both modes provide controlled PySide6 workflows for selection, validation, output naming, live build output, cancellation, and opening the published output. Python builds run PyInstaller through the interpreter you select, using `python -m PyInstaller`.
+The modes provide controlled PySide6 workflows for selection, validation, output naming, live build output, cancellation, and opening the published output. Python builds run PyInstaller through the interpreter you select, using `python -m PyInstaller`.
+
+## Installer Builder
+
+Select **Installer Builder** in the sidebar. Choose **New setup** or load an existing
+saved setup, then use **Continue** to progress through Application Info, Application
+Folder, Application Files, Shortcuts, Uninstaller, Documentation, Install Mode,
+Compiler Settings, and Build. Earlier unlocked tabs remain available for editing.
+Valid sections show green frames and readiness wording. Build Setup is enabled only
+when the complete configuration and required build tools are ready.
+
+Select the application EXE manually and include its required supporting files and
+folders. For a PyInstaller folder build, include its `_internal` folder. Installer
+Builder does not automatically select output from the Python or C# modes.
+
+Install dependencies using the Python interpreter selected in Python EXE Builder:
+
+```powershell
+& "C:\path\to\selected\python.exe" -m pip install -r requirements-installer.txt
+```
+
+Replace the example path with the selected interpreter's full path.
+
+Installer builds use that selected interpreter (Python 3.11 or newer), including
+when running the packaged builder EXE. Compiler Settings shows its path and version.
+The builder checks PySide6, PyInstaller, and cryptography in that interpreter;
+the terminal's default Python is not used as a fallback. Rebuild older builder EXEs
+to include this support and the required installer runtime resources.
+Generated setup EXEs are standalone; recipients do not need Python,
+PyInstaller, or Inno Setup. Builds are unsigned.
+
+The installer supports documents, shortcuts, current-user and all-users installation,
+password protection, optional payload encryption, and a graphical uninstaller.
+All-users installation requests administrator permission. Run Setup is an explicit
+action after building; cancellation preserves settings and existing setup output.
+
+Existing installer presets remain in `%LOCALAPPDATA%\EXE Setup Builder\Presets`.
+Passwords are never saved. A restored password-protected setup requires password
+re-entry or explicit removal of its password requirement before building.
 
 ---
 
@@ -349,3 +388,29 @@ The log is created alongside the generated build output as a sibling of:
 * the final bundled app folder
 
 Debug logs are used for diagnostics and troubleshooting. Changing this behavior incorrectly may interfere with diagnostics or cause unexpected behavior.
+
+### Installer tab freeze diagnostics
+
+Installer readiness checks run in the background. You can switch builder modes
+and revisit unlocked installer sections while checks run. Continue and Build
+remain disabled until current settings have been checked; Build performs a fresh
+check before compilation starts. Editing settings discards outdated results.
+
+In VS Code, select **Diagnose Installer Tab Switching** and launch with F5.
+Reproduce the slow sidebar switches, then close the app. Repeat with Ctrl+F5
+to compare the same configuration without debugging. Close the previous app
+before each launch.
+
+Each diagnostic session writes a separate JSONL file under
+`.cache/ui-diagnostics/`; the terminal prints its full path. Reports include
+the Python executable/version, debugger presence, section indexes, mode-switch
+and sidebar-handler timings, validation durations, event-loop timings, and thread
+stack locations for UI stalls over 500 ms.
+They omit form values, passwords, source text, and local variables. Paths in
+stack locations can include your Windows username.
+
+Diagnostics are disabled by default. Outside VS Code, enable them by setting
+`EXE_BUILDER_UI_DIAGNOSTICS=1` before starting the app. Use the normal launch
+configuration, or unset that variable, to return to normal operation. A debugger
+that suspends all threads can also pause the watchdog; compare both sessions
+before attributing a stall to the application.

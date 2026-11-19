@@ -1,0 +1,1010 @@
+from pathlib import Path
+import sys
+import time
+from unittest.mock import Mock
+
+import pytest
+from PySide6.QtWidgets import QApplication, QPushButton, QLineEdit
+from PySide6.QtTest import QTest
+
+from exe_builder.installer.panel import InstallerPanel
+from exe_builder.installer.setup_presets import PresetStore, capture_settings
+from exe_builder.ui.styles import Colors, qcolor_name
+
+
+def wait_validation(panel):
+    deadline = time.perf_counter() + 10
+    while panel._validation_pending:
+        QApplication.processEvents()
+        if time.perf_counter() > deadline:
+            pytest.fail("Installer validation did not finish")
+        QTest.qWait(5)
+
+
+@pytest.fixture
+def panel(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    host = Mock(building=False, build_mode="installer", _installer_close_pending=False,
+                python_interpreter_path=sys.executable)
+    host.python_entry_input = QLineEdit(sys.executable)
+    host.python_entry_input.textChanged.connect(lambda text: setattr(host, "python_interpreter_path", text))
+    widget = InstallerPanel(host, PresetStore(tmp_path / "presets"))
+    widget.resize(850, 866)
+    wait_validation(widget)
+    yield widget
+    widget.refresh_timer.stop()
+    widget.validation.stop()
+    widget.deleteLater()
+    app.processEvents()
+
+
+def test_delete_selected_setup_preserves_forms_and_other_presets(panel, monkeypatch):
+    assert not panel.delete_setup_button.isEnabled()
+    settings = capture_settings(panel)
+    first = panel.preset_store.save("First", settings)
+    other = panel.preset_store.save("Other", settings)
+    panel.refresh_presets(first["id"])
+    panel.active_preset_id = first["id"]
+    panel.active_preset_name = first["name"]
+    panel.info_page.name_input.setText("Unsaved changes")
+    before = capture_settings(panel)
+    assert panel.delete_setup_button.isEnabled()
+    monkeypatch.setattr(panel, "confirm_delete_setup", lambda name: False)
+    panel.delete_setup_button.click()
+    assert panel.preset_store.load(first["id"])
+    monkeypatch.setattr(panel, "confirm_delete_setup", lambda name: name == "First")
+    panel.delete_setup_button.click()
+    assert capture_settings(panel) == before
+    assert panel.active_preset_id is None
+    assert panel.active_preset_name == ""
+    assert panel.preset_dropdown.currentData() is None
+    assert not panel.delete_setup_button.isEnabled()
+    reopened = PresetStore(panel.preset_store.root)
+    assert [item["id"] for item in reopened.list_presets()[0]] == [other["id"]]
+
+
+def test_delete_setup_failure_and_busy_guard(panel, monkeypatch):
+    preset = panel.preset_store.save("Keep", capture_settings(panel))
+    panel.refresh_presets(preset["id"])
+    monkeypatch.setattr(panel, "confirm_delete_setup", lambda name: True)
+    monkeypatch.setattr(panel.preset_store, "delete", Mock(side_effect=PermissionError("Access denied")))
+    panel.delete_setup_button.click()
+    assert panel.preset_dropdown.currentData() == preset["id"]
+    assert "Access denied" in panel.preset_warning.text()
+    panel.finish_page.worker = Mock()
+    panel.finish_page.worker.isRunning.return_value = True
+    panel.update_delete_setup_action()
+    assert not panel.delete_setup_button.isEnabled()
+    panel.preset_store.delete.reset_mock()
+    panel.delete_selected_setup()
+    panel.preset_store.delete.assert_not_called()
+    panel.finish_page.worker = None
+
+
+@pytest.mark.parametrize("action", ["yes", "cancel", "escape", "close"])
+def test_delete_setup_confirmation(panel, action):
+    from PySide6.QtCore import QTimer, Qt
+    from PySide6.QtWidgets import QMessageBox
+
+    def respond():
+        dialog = panel.findChild(QMessageBox)
+        assert dialog is not None
+        assert "Selected setup" in dialog.text()
+        assert dialog.defaultButton() is dialog.button(QMessageBox.StandardButton.Cancel)
+        if action == "escape":
+            QTest.keyClick(dialog, Qt.Key.Key_Escape)
+        elif action == "close":
+            dialog.close()
+        else:
+            button = QMessageBox.StandardButton.Yes if action == "yes" else QMessageBox.StandardButton.Cancel
+            dialog.button(button).click()
+
+    QTimer.singleShot(0, respond)
+    assert panel.confirm_delete_setup("Selected setup") == (action == "yes")
+
+
+def populate(panel, tmp_path):
+    exe = tmp_path / "App.exe"
+    exe.write_bytes(b"MZfixture")
+    panel.info_page.name_input.setText("Example")
+    panel.info_page.version_input.setText("1.0")
+    panel.files_page.executable_input.setText(str(exe))
+    panel.compiler_page.output_folder_input.setText(str(tmp_path))
+    panel.refresh()
+    wait_validation(panel)
+    return exe
+
+
+def test_application_name_sync_tracks_exe_and_preserves_custom_folders(panel):
+    info = panel.info_page
+    assert not info.sync_exe_name.isChecked()
+    info.name_input.setText("Custom App")
+    panel.files_page.executable_input.setText(r"C:\builds\Tool_Python3.14_2026-11-19_1430.exe")
+    assert info.name_input.text() == "Custom App"
+    info.sync_exe_name.setChecked(True)
+    expected = "Tool_Python3.14_2026-11-19_1430"
+    assert info.name_input.text() == expected
+    assert info.name_input.isReadOnly()
+    assert panel.folder_page.folder_input.text() == expected
+    assert panel.shortcuts_page.folder_input.text() == expected
+    for page in (panel.folder_page, panel.shortcuts_page):
+        page.folder_input.setText("Custom Folder")
+        page.mark_folder_edited("Custom Folder")
+    panel.files_page.executable_input.setText(r"C:\builds\Next.EXE")
+    assert info.name_input.text() == "Next"
+    assert panel.folder_page.folder_input.text() == "Custom Folder"
+    assert panel.shortcuts_page.folder_input.text() == "Custom Folder"
+    info.sync_exe_name.setChecked(False)
+    assert not info.name_input.isReadOnly()
+    assert info.name_input.text() == "Next"
+    info.name_input.setText("Manual")
+    assert panel.files_page.executable_input.text().endswith("Next.EXE")
+    info.sync_exe_name.setChecked(True)
+    panel.files_page.executable_input.clear()
+    assert info.name_input.text() == ""
+    assert not info.sync_hint.isHidden()
+
+
+def test_application_name_sync_preset_round_trip_and_legacy(panel, tmp_path):
+    from exe_builder.installer.setup_presets import restore_settings
+
+    populate(panel, tmp_path)
+    panel.info_page.sync_exe_name.setChecked(True)
+    settings = capture_settings(panel)
+    preset = panel.preset_store.save("Synced", settings)
+    saved = panel.preset_store.load(preset["id"])["settings"]
+    panel.info_page.sync_exe_name.setChecked(False)
+    panel.info_page.name_input.setText("Other")
+    saved["info_page.name_input"] = "Stale name"
+    restore_settings(panel, saved)
+    assert panel.info_page.sync_exe_name.isChecked()
+    assert panel.info_page.name_input.isReadOnly()
+    assert panel.info_page.name_input.text() == "App"
+    legacy = dict(settings)
+    legacy.pop("info_page.sync_exe_name")
+    legacy["info_page.name_input"] = "Legacy name"
+    restore_settings(panel, legacy)
+    assert not panel.info_page.sync_exe_name.isChecked()
+    assert not panel.info_page.name_input.isReadOnly()
+    assert panel.info_page.name_input.text() == "Legacy name"
+
+
+def test_setup_filename_sync_is_independent_and_tracks_original_exe(panel):
+    compiler = panel.compiler_page
+    info = panel.info_page
+    assert not compiler.sync_exe_name.isChecked()
+    compiler.filename_input.setText("ManualSetup")
+    panel.files_page.executable_input.setText(r"C:\builds\Tool_Python3.14_2026-11-19_1430.exe")
+    assert compiler.filename_input.text() == "ManualSetup"
+    compiler.sync_exe_name.setChecked(True)
+    assert compiler.filename_input.isReadOnly()
+    assert compiler.filename_input.text() == "Tool_Python3.14_2026-11-19_1430_Setup"
+    assert not info.sync_exe_name.isChecked()
+    info.name_input.setText("Different display name")
+    assert compiler.filename_input.text() == "Tool_Python3.14_2026-11-19_1430_Setup"
+    info.sync_exe_name.setChecked(True)
+    panel.files_page.executable_input.setText(r"C:\builds\Next_Setup.EXE")
+    assert compiler.filename_input.text() == "Next_Setup_Setup"
+    assert info.name_input.text() == "Next_Setup"
+    compiler.sync_exe_name.setChecked(False)
+    assert not compiler.filename_input.isReadOnly()
+    assert compiler.filename_input.text() == "Next_Setup_Setup"
+    compiler.filename_input.setText("ManualAgain")
+    panel.files_page.executable_input.setText(r"C:\builds\Other.exe")
+    assert compiler.filename_input.text() == "ManualAgain"
+    compiler.sync_exe_name.setChecked(True)
+    panel.files_page.executable_input.clear()
+    assert compiler.filename_input.text() == ""
+    assert not compiler.sync_hint.isHidden()
+    panel.files_page.executable_input.setText(r"C:\builds\source.py")
+    assert compiler.filename_input.text() == ""
+
+
+def test_setup_filename_sync_presets_and_output_path(panel, tmp_path):
+    from exe_builder.installer.setup_config import SetupConfig
+    from exe_builder.installer.setup_presets import restore_settings
+
+    exe = populate(panel, tmp_path)
+    panel.compiler_page.sync_exe_name.setChecked(True)
+    config = SetupConfig.from_window(panel)
+    assert config.output == tmp_path / "App_Setup.exe"
+    assert config.executable == str(exe)
+    settings = capture_settings(panel)
+    preset = panel.preset_store.save("Synced setup", settings)
+    saved = panel.preset_store.load(preset["id"])["settings"]
+    saved["compiler_page.filename_input"] = "StaleSetup"
+    panel.compiler_page.sync_exe_name.setChecked(False)
+    restore_settings(panel, saved)
+    assert panel.compiler_page.sync_exe_name.isChecked()
+    assert panel.compiler_page.filename_input.isReadOnly()
+    assert panel.compiler_page.filename_input.text() == "App_Setup"
+    legacy = dict(settings)
+    legacy.pop("compiler_page.sync_exe_name")
+    legacy["compiler_page.filename_input"] = "LegacySetup"
+    restore_settings(panel, legacy)
+    assert not panel.compiler_page.sync_exe_name.isChecked()
+    assert not panel.compiler_page.filename_input.isReadOnly()
+    assert panel.compiler_page.filename_input.text() == "LegacySetup"
+
+
+def test_python_selection_invalidates_readiness_and_updates_summary(panel, tmp_path):
+    populate(panel, tmp_path)
+    assert panel.finish_page.build_button.isEnabled()
+    assert sys.executable in panel.compiler_page.python_label.text()
+    panel.host.python_entry_input.clear()
+    assert panel._validation_pending
+    assert not panel.finish_page.build_button.isEnabled()
+    panel.refresh()
+    wait_validation(panel)
+    assert "Select a Python interpreter" in panel.build_error()
+    panel.host.python_entry_input.setText(sys.executable)
+    panel.refresh()
+    wait_validation(panel)
+    panel.nav.setCurrentRow(9)
+    assert panel.finish_page.build_button.isEnabled()
+    assert sys.executable in panel.finish_page.summary.toPlainText()
+    assert panel.python_version in panel.finish_page.summary.toPlainText()
+
+
+def test_compiler_short_fields_keep_compact_widths_in_panel(panel):
+    panel._reachable = 9
+    panel.show()
+    panel.nav.setCurrentRow(8)
+    QApplication.processEvents()
+    compiler = panel.compiler_page
+    for field in (compiler.filename_input, compiler.password_input):
+        assert field.maximumWidth() == 300
+        assert field.width() == 300
+        assert field.minimumWidth() == 0
+    assert compiler.output_folder_input.maximumWidth() > 300
+    assert compiler.icon_input.maximumWidth() > 300
+    assert panel.pages.currentWidget().horizontalScrollBar().maximum() == 0
+    panel.hide()
+
+
+def test_website_shortcut_address_syncs_and_survives_preset_restore(panel):
+    from exe_builder.installer.setup_config import SetupConfig
+    from exe_builder.installer.setup_presets import restore_settings
+
+    shortcuts = panel.shortcuts_page
+    assert not shortcuts.website_input.isEnabled()
+    panel.info_page.website_input.setText("https://example.com")
+    assert shortcuts.website_input.text() == "https://example.com"
+    shortcuts.no_start_menu_folder.setChecked(False)
+    assert not shortcuts.website_input.isEnabled()
+    shortcuts.website_shortcut.setChecked(True)
+    assert shortcuts.website_input.isEnabled()
+    shortcuts.website_input.setText("https://example.com/support")
+    assert panel.info_page.website_input.text() == "https://example.com/support"
+    assert SetupConfig.from_window(panel).website == "https://example.com/support"
+
+    settings = capture_settings(panel)
+    shortcuts.website_input.clear()
+    restore_settings(panel, settings)
+    wait_validation(panel)
+    assert shortcuts.website_input.text() == "https://example.com/support"
+    assert shortcuts.website_input.isEnabled()
+    shortcuts.website_shortcut.setChecked(False)
+    assert not shortcuts.website_input.isEnabled()
+    shortcuts.website_shortcut.setChecked(True)
+    shortcuts.no_start_menu_folder.setChecked(True)
+    assert not shortcuts.website_input.isEnabled()
+    assert shortcuts.website_input.text() == "https://example.com/support"
+
+
+@pytest.mark.parametrize("height", [650, 866])
+def test_password_checkbox_keeps_compiler_layout_stable(panel, height, tmp_path, monkeypatch):
+    monkeypatch.setattr("exe_builder.installer.validation.probe_python", lambda _: "3.14.0")
+    populate(panel, tmp_path)
+    panel.resize(850, height)
+    panel._reachable = 9
+    panel.show()
+    panel.nav.setCurrentRow(8)
+    QApplication.processEvents()
+    compiler = panel.compiler_page
+    fields = (compiler.filename_input, compiler.icon_input, compiler.password_input,
+              compiler.password_visibility_button, compiler.encrypt_files)
+
+    def geometry():
+        scroll = panel.pages.currentWidget()
+        return ([field.geometry().getRect() for field in fields],
+                scroll.verticalScrollBar().value(), scroll.verticalScrollBar().maximum())
+
+    before = geometry()
+
+    def slow_probe(_):
+        time.sleep(0.3)
+        return "3.14.0"
+
+    monkeypatch.setattr("exe_builder.installer.validation.probe_python", slow_probe)
+    for checked in (True, False, True, False):
+        compiler.encrypt_files.click()
+        assert compiler.encrypt_files.isChecked() is checked
+        QApplication.processEvents()
+        QTest.qWait(20)
+        assert geometry() == before
+        QTest.qWait(150)
+        assert geometry() == before
+        wait_validation(panel)
+        QApplication.processEvents()
+        assert geometry() == before
+    panel.hide()
+
+
+def test_empty_password_blocks_compiler_progression(panel, tmp_path, monkeypatch):
+    monkeypatch.setattr("exe_builder.installer.validation.probe_python", lambda python: "3.14.10")
+    populate(panel, tmp_path)
+    panel._reachable = 9
+    panel.nav.setCurrentRow(8)
+    compiler = panel.compiler_page
+
+    for password in ("", "secret", "", " "):
+        compiler.encrypt_files.setChecked(True)
+        compiler.password_input.setText(password)
+        panel.refresh()
+        wait_validation(panel)
+        missing = not password
+        assert compiler.needs_password() is missing
+        assert compiler.is_complete() is not missing
+        assert panel.continue_buttons[8].isEnabled() is not missing
+        assert panel.finish_page.build_button.isEnabled() is not missing
+        color = Colors.ERROR if missing else Colors.SUCCESS
+        assert qcolor_name(color) in panel.frames[8].styleSheet()
+        if missing:
+            assert "Enter a password" in compiler.validation_label.text()
+            assert "Enter a password" in panel.build_error()
+            panel.advance(8)
+            wait_validation(panel)
+            assert panel.nav.currentRow() == 8
+
+    compiler.password_input.clear()
+    compiler.encrypt_files.setChecked(False)
+    panel.refresh()
+    wait_validation(panel)
+    assert not compiler.needs_password()
+    assert panel.continue_buttons[8].isEnabled()
+    assert qcolor_name(Colors.SUCCESS) in panel.frames[8].styleSheet()
+    panel.continue_buttons[8].click()
+    wait_validation(panel)
+    assert panel.nav.currentRow() == 9
+
+
+def test_encryption_checkbox_controls_password_entry_and_visibility(panel):
+    from exe_builder.installer.setup_config import SetupConfig
+
+    compiler = panel.compiler_page
+    assert not compiler.encrypt_files.isChecked()
+    assert compiler.encrypt_files.isEnabled()
+    assert not compiler.password_input.isEnabled()
+    assert not compiler.password_visibility_button.isEnabled()
+    compiler.encrypt_files.click()
+    assert compiler.password_input.isEnabled()
+    assert compiler.password_visibility_button.isEnabled()
+    assert not SetupConfig.from_window(panel).encrypt
+    compiler.password_input.setText("secret")
+    assert compiler.encrypt_files.isChecked()
+    assert SetupConfig.from_window(panel).encrypt
+    compiler.password_visibility_button.click()
+    assert compiler.password_input.echoMode() == QLineEdit.EchoMode.Normal
+    compiler.password_input.clear()
+    assert compiler.encrypt_files.isChecked()
+    compiler.password_input.setText("edited secret")
+    compiler.encrypt_files.click()
+    assert not compiler.encrypt_files.isChecked()
+    assert not compiler.password_input.isEnabled()
+    assert not compiler.password_visibility_button.isEnabled()
+    assert compiler.password_input.text() == ""
+    assert not compiler.password_visibility_button.isChecked()
+    assert compiler.password_input.echoMode() == QLineEdit.EchoMode.Password
+    assert SetupConfig.from_window(panel).password == ""
+    assert not SetupConfig.from_window(panel).encrypt
+    assert capture_settings(panel)["compiler_page.encrypt_files"] is False
+    compiler.encrypt_files.click()
+    assert compiler.password_input.isEnabled()
+    assert compiler.password_visibility_button.isEnabled()
+    assert compiler.password_input.text() == ""
+
+
+@pytest.mark.parametrize("encrypted", [False, True])
+def test_saved_encryption_choice_waits_for_password_reentry(panel, encrypted):
+    from exe_builder.installer.setup_presets import restore_settings
+    from exe_builder.installer.setup_config import SetupConfig
+
+    compiler = panel.compiler_page
+    compiler.encrypt_files.setChecked(True)
+    compiler.password_input.setText("secret")
+    settings = capture_settings(panel)
+    # Older presets can require a password without payload encryption.
+    settings["compiler_page.encrypt_files"] = encrypted
+    assert "secret" not in str(settings)
+    compiler.password_visibility_button.click()
+    restore_settings(panel, settings)
+    wait_validation(panel)
+    assert compiler.needs_password()
+    assert compiler.encrypt_files.isEnabled()
+    assert compiler.encrypt_files.isChecked() is encrypted
+    assert compiler.password_input.isEnabled() is encrypted
+    assert compiler.password_visibility_button.isEnabled() is encrypted
+    assert not compiler.password_visibility_button.isChecked()
+    assert compiler.password_input.echoMode() == QLineEdit.EchoMode.Password
+    assert capture_settings(panel)["compiler_page.encrypt_files"] is encrypted
+    assert not SetupConfig.from_window(panel).encrypt
+    assert ("Yes (after password re-entry)" in panel.finish_page.summary.toPlainText()) is encrypted
+    compiler.encrypt_files.setChecked(True)
+    compiler.password_input.setText("reentered")
+    assert compiler.encrypt_files.isEnabled()
+    assert compiler.encrypt_files.isChecked()
+    assert SetupConfig.from_window(panel).encrypt
+    compiler.encrypt_files.click()
+    assert not compiler.needs_password()
+    assert not capture_settings(panel)["password_required"]
+    assert SetupConfig.from_window(panel).password == ""
+    restore_settings(panel, settings)
+    compiler.encrypt_files.setChecked(True)
+    compiler.encrypt_files.click()
+    assert not compiler.needs_password()
+    assert not capture_settings(panel)["password_required"]
+
+
+def test_guided_progression_and_readiness(panel, tmp_path):
+    assert panel._reachable == 0
+    panel.advance(0)
+    wait_validation(panel)
+    panel.advance(1)
+    wait_validation(panel)
+    assert panel.nav.currentRow() == 1
+    assert "name and version" in panel.statuses[1].text()
+    populate(panel, tmp_path)
+    for index in range(1, 9):
+        panel.advance(index)
+        wait_validation(panel)
+        assert panel.nav.currentRow() == index + 1
+    assert panel.finish_page.build_button.isEnabled()
+    assert qcolor_name(Colors.SUCCESS) in panel.frames[9].styleSheet()
+    assert panel.statuses[9].text() == "Build ready"
+    panel.info_page.name_input.clear()
+    panel.refresh()
+    wait_validation(panel)
+    assert not panel.finish_page.build_button.isEnabled()
+    assert qcolor_name(Colors.ERROR) in panel.frames[1].styleSheet()
+
+
+def test_build_validation_uses_neutral_colour_before_result(panel, tmp_path, monkeypatch):
+    monkeypatch.setattr("exe_builder.installer.validation.probe_python", lambda python: "3.14.10")
+    populate(panel, tmp_path)
+    panel._reachable = 9
+    panel.nav.setCurrentRow(9)
+    monkeypatch.setattr(panel.finish_page, "build_validated", Mock())
+    panel.finish_page.build_button.click()
+    assert panel._validation_pending
+    assert qcolor_name(Colors.MUTED_BORDER) in panel.frames[9].styleSheet()
+    assert qcolor_name(Colors.MUTED_BORDER) in panel.finish_page.status.styleSheet()
+    wait_validation(panel)
+    assert qcolor_name(Colors.SUCCESS) in panel.frames[9].styleSheet()
+    assert qcolor_name(Colors.SUCCESS) in panel.finish_page.status.styleSheet()
+    panel.finish_page.build_validated.assert_called_once()
+
+
+def test_dependencies_and_missing_supporting_files_block_build(panel, tmp_path, monkeypatch):
+    populate(panel, tmp_path)
+    panel.files_page.add_paths([str(tmp_path / "missing.dll")], "file")
+    panel.refresh()
+    wait_validation(panel)
+    assert panel._errors[3]
+    assert not panel.finish_page.build_button.isEnabled()
+    panel.files_page.files_list.clear()
+    def missing_dependencies(python):
+        raise ValueError("Install PyInstaller, cryptography in the selected Python.")
+    monkeypatch.setattr("exe_builder.installer.validation.probe_python", missing_dependencies)
+    panel.refresh()
+    wait_validation(panel)
+    assert "Install PyInstaller, cryptography" in panel.build_error()
+    assert not panel.finish_page.build_button.isEnabled()
+
+
+def test_legacy_presets_keep_password_private_and_restore_progress(panel, tmp_path):
+    populate(panel, tmp_path)
+    panel.compiler_page.encrypt_files.setChecked(True)
+    panel.compiler_page.password_input.setText("secret")
+    settings = capture_settings(panel)
+    assert "secret" not in str(settings)
+    preset = panel.preset_store.save("Example", settings)
+    panel.refresh_presets(preset["id"])
+    assert panel.load_selected_setup()
+    wait_validation(panel)
+    assert panel.compiler_page.password_input.text() == ""
+    assert panel.compiler_page.needs_password()
+    assert panel._reachable == 8
+    assert not panel.finish_page.build_button.isEnabled()
+    panel.compiler_page.password_input.setText("secret")
+    panel.advance(8)
+    wait_validation(panel)
+    assert panel.nav.currentRow() == 9
+    assert panel.finish_page.build_button.isEnabled()
+    panel.preset_dropdown.setCurrentIndex(0)
+    panel.advance(0)
+    wait_validation(panel)
+    assert panel._reachable == 1
+    assert panel.info_page.name_input.text() == ""
+
+
+def test_busy_locks_inputs_and_keeps_cancellation(panel, tmp_path):
+    populate(panel, tmp_path)
+    worker = Mock()
+    worker.isRunning.return_value = True
+    panel.finish_page.worker = worker
+    panel.on_build_busy(True)
+    assert panel.host.building
+    assert not panel.info_page.isEnabled()
+    assert panel.finish_page.build_button.isEnabled()
+    assert panel.finish_page.build_button.text() == "Cancel Build"
+    assert len([button for button in panel.finish_page.findChildren(QPushButton)
+                if button.text() == "Cancel Build"]) == 1
+    panel.finish_page.append_build_log("Compiler output")
+    assert panel.finish_page.details.toPlainText() == "Compiler output"
+    panel.finish_page.build_button.click()
+    worker.cancel.assert_called_once()
+    assert panel.finish_page.details.toPlainText() == ""
+    panel.finish_page.append_build_log("Late cleanup output")
+    assert panel.finish_page.details.toPlainText() == ""
+    panel.finish_page.on_cancelled()
+    assert panel.finish_page.details.toPlainText() == ""
+    worker.isRunning.return_value = False
+    panel.on_build_busy(False)
+    assert panel.info_page.isEnabled()
+    assert panel.finish_page.build_button.text() == "Build Setup"
+
+
+def test_build_page_keeps_existing_artifact_on_revisit(panel, tmp_path):
+    populate(panel, tmp_path)
+    output = tmp_path / "Setup.exe"
+    output.write_bytes(b"MZprevious")
+    panel.finish_page.output = str(output)
+    panel.refresh()
+    wait_validation(panel)
+    panel.finish_page.prepare()
+    assert panel.finish_page.run_button.isEnabled()
+    assert output.read_bytes() == b"MZprevious"
+
+
+def test_failure_and_cancel_messages_survive_refresh(panel, tmp_path):
+    populate(panel, tmp_path)
+    panel._reachable = 9
+    panel.nav.setCurrentRow(9)
+    panel.finish_page.on_failure("Compiler failed")
+    panel.on_build_busy(False)
+    assert panel.finish_page.status.text() == "Build failed: Compiler failed"
+    panel.finish_page.on_cancelled()
+    panel.refresh()
+    wait_validation(panel)
+    assert "Build cancelled" in panel.finish_page.status.text()
+
+
+def test_all_tabs_fit_window_without_horizontal_scrolling(panel, tmp_path):
+    populate(panel, tmp_path)
+    panel._reachable = 9
+    panel.show()
+    for index in range(10):
+        panel.nav.setCurrentRow(index)
+        QApplication.processEvents()
+        assert panel.pages.currentWidget().horizontalScrollBar().maximum() == 0
+    panel.hide()
+
+
+@pytest.mark.parametrize("with_files", [False, True])
+def test_tab_switching_does_not_revalidate(panel, tmp_path, monkeypatch, with_files):
+    from exe_builder.installer.setup_config import SetupConfig
+
+    if with_files:
+        populate(panel, tmp_path)
+        folder = tmp_path / "assets"
+        (folder / "nested").mkdir(parents=True)
+        (folder / "nested" / "data.txt").write_text("data")
+        panel.files_page.add_paths([str(folder)], "folder")
+    panel.refresh_timer.stop()
+    panel._reachable = 9
+    panel.refresh()
+    wait_validation(panel)
+    validate = Mock(side_effect=AssertionError("Navigation must not validate"))
+    monkeypatch.setattr(panel, "build_error", validate)
+    monkeypatch.setattr(panel, "section_errors", validate)
+    monkeypatch.setattr(SetupConfig, "collect_files", validate)
+    for _ in range(3):
+        for index in range(10):
+            panel.nav.setCurrentRow(index)
+            QApplication.processEvents()
+            assert panel.pages.currentIndex() == index
+    validate.assert_not_called()
+
+
+def test_unchanged_render_does_not_reapply_styles(panel, monkeypatch):
+    widgets = [*panel.frames, *panel.statuses, panel.finish_page.build_button]
+    setters = []
+    for widget in widgets:
+        setter = Mock(wraps=widget.setStyleSheet)
+        monkeypatch.setattr(widget, "setStyleSheet", setter)
+        setters.append(setter)
+    panel._render_validation()
+    for setter in setters:
+        setter.assert_not_called()
+
+
+def test_build_tab_stays_disabled_while_edits_await_validation(panel, tmp_path):
+    populate(panel, tmp_path)
+    panel._reachable = 9
+    panel.refresh()
+    wait_validation(panel)
+    panel.info_page.name_input.clear()
+    panel.nav.setCurrentRow(9)
+    assert not panel.finish_page.build_button.isEnabled()
+    panel.refresh_timer.stop()
+    panel.refresh()
+    wait_validation(panel)
+    assert panel._errors[1]
+    assert not panel.finish_page.build_button.isEnabled()
+
+
+def test_tab_switch_reports_diagnostic_timings(panel, tmp_path):
+    import json
+    from exe_builder.ui.ui_diagnostics import UIDiagnostics
+
+    diagnostics = UIDiagnostics(panel, directory=tmp_path)
+    panel.diagnostics = diagnostics
+    try:
+        panel._reachable = 9
+        panel.refresh()
+        wait_validation(panel)
+        panel.nav.setCurrentRow(2)
+        QApplication.processEvents()
+        rows = [json.loads(line) for line in diagnostics.path.read_text().splitlines()]
+        assert {row["event"] for row in rows} >= {
+            "session", "switch_start", "switch_handler", "event_loop_resumed"}
+        assert all(row["section"] == 2 for row in rows if "section" in row)
+    finally:
+        diagnostics.stop()
+        panel.diagnostics = None
+
+
+def test_third_mode_switches_and_restores_preference(monkeypatch, tmp_path):
+    import ctypes
+    from PySide6.QtGui import QCloseEvent
+    from exe_builder.controllers.activation_controller import ActivationController
+    monkeypatch.setattr(ctypes, "GetLastError", lambda: 0)
+    from exe_builder.main import EXEBuilderApp
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(ActivationController, "listen_for_activation", lambda self: None)
+    app = QApplication.instance() or QApplication([])
+    window = EXEBuilderApp()
+    window.suppress_exit_dialogue_enabled = True
+    window.set_build_mode("installer")
+    assert window.build_mode_stack.currentWidget() is window.installer_panel
+    window.installer_panel.info_page.name_input.setText("Keep this draft")
+    window.set_build_mode("dotnet")
+    window.set_build_mode("python")
+    window.set_build_mode("installer")
+    assert window.installer_panel.info_page.name_input.text() == "Keep this draft"
+    worker = Mock()
+    worker.isRunning.return_value = True
+    window.installer_panel.finish_page.worker = worker
+    window.installer_panel.on_build_busy(True)
+    assert all(not button.isEnabled() for button, _ in window.installer_panel.mode_buttons)
+    assert all(not button.isEnabled() for button in window.installer_mode_buttons)
+    window.set_build_mode("python")
+    assert window.build_mode == "installer"
+    event = QCloseEvent()
+    window.closeEvent(event)
+    assert not event.isAccepted()
+    worker.cancel.assert_called_once()
+    worker.isRunning.return_value = False
+    window.installer_panel.on_build_busy(False)
+    restored = EXEBuilderApp()
+    restored.suppress_exit_dialogue_enabled = True
+    try:
+        assert restored.build_mode == "installer"
+        assert restored.build_mode_stack.currentWidget() is restored.installer_panel
+    finally:
+        restored.close()
+        app.processEvents()
+
+
+def test_sidebar_remains_responsive_during_slow_validation(panel, tmp_path, monkeypatch):
+    import threading
+    from PySide6.QtCore import QTimer, Qt
+    from exe_builder.installer.setup_config import SetupConfig
+
+    populate(panel, tmp_path)
+    original = SetupConfig.collect_files
+    started = threading.Event()
+
+    def slow_collect(config, **kwargs):
+        started.set()
+        time.sleep(2)
+        return original(config, **kwargs)
+
+    monkeypatch.setattr(SetupConfig, "collect_files", slow_collect)
+    panel._reachable = 9
+    panel.show()
+    beats = []
+    timer = QTimer(panel)
+    timer.setInterval(20)
+    timer.timeout.connect(lambda: beats.append(time.perf_counter()))
+    timer.start()
+    try:
+        panel.refresh()
+        assert started.wait(1)
+        for index in (2, 4, 6, 8, 9, 1):
+            before = time.perf_counter()
+            QTest.mouseClick(panel.nav.viewport(), Qt.LeftButton,
+                             pos=panel.nav.visualItemRect(panel.nav.item(index)).center())
+            QApplication.processEvents()
+            assert time.perf_counter() - before < 0.5
+            assert panel.pages.currentIndex() == index
+        assert panel._validation_pending
+        assert not panel.finish_page.build_button.isEnabled()
+        assert not panel.continue_buttons[1].isEnabled()
+        QTest.qWait(100)
+        assert len(beats) >= 2
+        wait_validation(panel)
+        assert panel.finish_page.build_button.isEnabled()
+    finally:
+        timer.stop()
+        panel.hide()
+
+
+def test_latest_edit_wins_and_pending_requests_are_coalesced(panel, tmp_path, monkeypatch):
+    import threading
+    from exe_builder.installer import validation
+
+    populate(panel, tmp_path)
+    original = validation.validate_snapshot
+    started, release = threading.Event(), threading.Event()
+    names = []
+
+    def held_validation(config, *args):
+        names.append(config.name)
+        if len(names) == 1:
+            started.set()
+            release.wait(3)
+        return original(config, *args)
+
+    monkeypatch.setattr(validation, "validate_snapshot", held_validation)
+    panel.refresh()
+    assert started.wait(1)
+    panel.info_page.name_input.setText("Discard this edit")
+    panel.refresh()
+    panel.info_page.name_input.clear()
+    panel.refresh()
+    release.set()
+    wait_validation(panel)
+    assert names == ["Example", ""]
+    assert panel._errors[1]
+    assert not panel.finish_page.build_button.isEnabled()
+
+
+def test_filesystem_field_handlers_do_not_run_synchronous_checks(panel, monkeypatch):
+    from pathlib import Path
+    check = Mock(side_effect=AssertionError("Filesystem access on UI thread"))
+    monkeypatch.setattr(Path, "is_file", check)
+    monkeypatch.setattr(Path, "is_dir", check)
+    panel.compiler_page.output_folder_input.setText("unavailable-output")
+    panel.compiler_page.icon_input.setText("unavailable.ico")
+    panel.documentation_page.license_input.setText("unavailable.txt")
+    check.assert_not_called()
+    panel.refresh_timer.stop()
+
+
+def test_build_requires_fresh_background_validation(panel, tmp_path, monkeypatch):
+    from exe_builder.installer import finish_setup
+    exe = populate(panel, tmp_path)
+    assert panel.finish_page.build_button.isEnabled()
+    exe.unlink()
+    worker = Mock()
+    monkeypatch.setattr(finish_setup, "BuildThread", worker)
+    panel.finish_page.build()
+    wait_validation(panel)
+    worker.assert_not_called()
+    assert "existing application EXE" in panel.finish_page.status.text()
+
+
+def test_validation_collects_files_once_per_request(panel, tmp_path, monkeypatch):
+    from exe_builder.installer.setup_config import SetupConfig
+    populate(panel, tmp_path)
+    original = SetupConfig.collect_files
+    calls = []
+
+    def collect(config, **kwargs):
+        calls.append(config)
+        return original(config, **kwargs)
+
+    monkeypatch.setattr(SetupConfig, "collect_files", collect)
+    panel.refresh()
+    wait_validation(panel)
+    assert len(calls) == 1
+
+
+def test_mode_entry_stays_responsive_with_slow_validation(monkeypatch, tmp_path):
+    import ctypes
+    import threading
+    from PySide6.QtCore import Qt
+    from exe_builder.controllers.activation_controller import ActivationController
+    from exe_builder.installer import validation
+
+    monkeypatch.setattr(ctypes, "GetLastError", lambda: 0)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(ActivationController, "listen_for_activation", lambda self: None)
+    from exe_builder.main import EXEBuilderApp
+
+    app = QApplication.instance() or QApplication([])
+    previous_style = app.style().objectName()
+    app.setStyle("Fusion")
+    window = EXEBuilderApp()
+    window.suppress_exit_dialogue_enabled = True
+    window.show()
+    installer = window.installer_panel
+    wait_validation(installer)
+    original = validation.validate_snapshot
+    started = threading.Event()
+
+    def slow_validate(*args):
+        started.set()
+        time.sleep(2)
+        return original(*args)
+
+    monkeypatch.setattr(validation, "validate_snapshot", slow_validate)
+    try:
+        for mode, button in zip(("python", "dotnet"), window.installer_mode_buttons):
+            window.set_build_mode(mode)
+            QApplication.processEvents()
+            started.clear()
+            before = time.perf_counter()
+            QTest.mouseClick(button, Qt.LeftButton)
+            QApplication.processEvents()
+            assert time.perf_counter() - before < 0.5
+            assert window.build_mode_stack.currentWidget() is installer
+            assert started.wait(1)
+            assert installer._validation_pending
+            QTest.qWait(100)
+            assert installer._validation_pending
+            wait_validation(installer)
+    finally:
+        window.close()
+        app.processEvents()
+        assert installer.validation._shutdown.is_set()
+        app.setStyle(previous_style)
+
+
+def test_closing_during_validation_does_not_wait_or_apply_results(panel, monkeypatch):
+    import threading
+    from exe_builder.installer import validation
+
+    started, release = threading.Event(), threading.Event()
+    original = validation.validate_snapshot
+
+    def hold(*args):
+        started.set()
+        release.wait(3)
+        return original(*args)
+
+    monkeypatch.setattr(validation, "validate_snapshot", hold)
+    completed = Mock()
+    panel.validation.completed.connect(completed)
+    panel.refresh()
+    assert started.wait(1)
+    thread = panel.validation._thread
+    before = time.perf_counter()
+    panel.validation.stop()
+    panel.close()
+    assert time.perf_counter() - before < 0.5
+    release.set()
+    thread.join(timeout=2)
+    QApplication.processEvents()
+    assert not thread.is_alive()
+    completed.assert_not_called()
+
+
+def test_validated_build_starts_worker_with_checked_snapshot(panel, tmp_path, monkeypatch):
+    from exe_builder.installer import finish_setup
+    populate(panel, tmp_path)
+    worker = Mock()
+    worker.isRunning.return_value = False
+    worker.start.side_effect = lambda: setattr(worker.isRunning, "return_value", True)
+    factory = Mock(return_value=worker)
+    monkeypatch.setattr(finish_setup, "BuildThread", factory)
+    panel.finish_page.build()
+    assert panel._validation_pending
+    factory.assert_not_called()
+    wait_validation(panel)
+    factory.assert_called_once()
+    assert factory.call_args.args[0].name == "Example"
+    worker.start.assert_called_once()
+    assert panel.host.building
+    page = panel.finish_page
+    assert (page.progress.minimum(), page.progress.maximum(), page.progress.value()) == (0, 100, 0)
+    assert page.progress.isTextVisible()
+    update_progress = worker.progress.connect.call_args.args[0]
+    update_progress(48)
+    assert page.progress.value() == 48
+    page.cancel_build()
+    update_progress(70)
+    assert page.progress.value() == 48
+    page.on_cancelled()
+    page.on_stopped()
+    assert page.progress.value() == 0
+    worker.isRunning.return_value = False
+    panel.on_build_busy(False)
+
+
+def test_edit_cancels_pending_build_preflight(panel, tmp_path, monkeypatch):
+    import threading
+    from exe_builder.installer import validation, finish_setup
+    populate(panel, tmp_path)
+    original = validation.validate_snapshot
+    started, release = threading.Event(), threading.Event()
+
+    def hold(*args):
+        started.set()
+        release.wait(3)
+        return original(*args)
+
+    monkeypatch.setattr(validation, "validate_snapshot", hold)
+    factory = Mock()
+    monkeypatch.setattr(finish_setup, "BuildThread", factory)
+    panel.finish_page.build()
+    assert started.wait(1)
+    panel.info_page.name_input.setText("Changed while checking")
+    panel.refresh()
+    release.set()
+    wait_validation(panel)
+    factory.assert_not_called()
+
+
+def test_mode_change_during_overwrite_confirmation_does_not_start_build(panel, tmp_path, monkeypatch):
+    from exe_builder.installer import finish_setup
+    populate(panel, tmp_path)
+    (tmp_path / "mysetup.exe").write_bytes(b"previous setup")
+    factory = Mock()
+    monkeypatch.setattr(finish_setup, "BuildThread", factory)
+
+    def confirm(*args):
+        panel.host.build_mode = "python"
+        return finish_setup.QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(finish_setup.QMessageBox, "question", confirm)
+    panel.finish_page.build()
+    wait_validation(panel)
+    factory.assert_not_called()
+    assert (tmp_path / "mysetup.exe").read_bytes() == b"previous setup"
+
+
+def test_destroyed_owner_cancels_worker_without_touching_qt(panel, monkeypatch):
+    import threading
+    import shiboken6
+    from PySide6.QtCore import QObject
+    from exe_builder.installer.setup_config import SetupConfig
+    from exe_builder.installer import validation
+
+    started, release = threading.Event(), threading.Event()
+    original = validation.validate_snapshot
+
+    def hold(*args):
+        started.set()
+        release.wait(3)
+        return original(*args)
+
+    monkeypatch.setattr(validation, "validate_snapshot", hold)
+    owner = QObject()
+    coordinator = validation.ValidationCoordinator(owner)
+    completed = Mock()
+    coordinator.completed.connect(completed)
+    coordinator.request(SetupConfig.from_window(panel), False, None)
+    assert started.wait(1)
+    shutdown = coordinator._shutdown
+    thread = coordinator._thread
+    shiboken6.delete(owner)
+    assert shutdown.is_set()
+    release.set()
+    thread.join(timeout=2)
+    QApplication.processEvents()
+    assert not thread.is_alive()
+    completed.assert_not_called()

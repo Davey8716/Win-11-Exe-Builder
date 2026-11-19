@@ -1738,6 +1738,9 @@ class BuildController(QObject):
 
         cmd.extend(self._get_project_asset_data_args(project_root))
         cmd.extend(self._get_taskbar_helper_data_args(project_root))
+        if project_root:
+            from exe_builder.installer.build_environment import builder_resource_args
+            cmd.extend(builder_resource_args(project_root))
 
         cmd.extend(project_manifest.pyinstaller_args())
 

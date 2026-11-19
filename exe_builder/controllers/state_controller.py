@@ -201,7 +201,7 @@ class StateController:
                 app._populate_saved_build_setups()
             if hasattr(app, "_populate_saved_dotnet_build_setups"):
                 app._populate_saved_dotnet_build_setups()
-            if hasattr(app, "set_build_mode"): app.set_build_mode(app.build_mode if app.build_mode in {"python", "dotnet"} else "python", save=False)
+            if hasattr(app, "set_build_mode"): app.set_build_mode(app.build_mode if app.build_mode in {"python", "dotnet", "installer"} else "python", save=False)
         finally:
             for widget in blocked: widget.blockSignals(False)
 

@@ -350,6 +350,8 @@ def sidebar_menu_button_style(disabled: bool = False) -> str:
     if disabled:
         return f"""
             QPushButton {{
+                font: bold 16pt 'Segoe UI Symbol';
+                padding: 0;
                 background: transparent;
                 color: {qcolor_name(Colors.BUILD_DISABLED_TEXT)};
                 border: 0;
@@ -358,6 +360,8 @@ def sidebar_menu_button_style(disabled: bool = False) -> str:
         """
     return f"""
         QPushButton {{
+            font: bold 16pt 'Segoe UI Symbol';
+            padding: 0;
             background: transparent;
             color: {qcolor_name(Colors.TEXT_LIGHT)};
             border: 0;

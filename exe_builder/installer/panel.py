@@ -1,0 +1,472 @@
+"""Guided installer workflow embedded in the EXE Builder window."""
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QListWidget, QPushButton, QRadioButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QSizePolicy, QMessageBox,
+)
+
+from .theme import installer_stylesheet
+from .application_info import ApplicationInfoPage
+from .application_folder import ApplicationFolderPage
+from .application_files import ApplicationFilesPage
+from .application_shortcuts import ApplicationShortcutsPage
+from .application_uninstaller import ApplicationUninstallerPage
+from .application_documentation import ApplicationDocumentationPage
+from .setup_install_mode import SetupInstallModePage
+from .compiler_settings import CompilerSettingsPage
+from .finish_setup import FinishSetupPage, style_white_dialog
+from .setup_config import SetupConfig
+from .validation import PENDING, ValidationCoordinator
+from .setup_presets import PresetStore, capture_settings, restore_settings
+from exe_builder.ui.styles import (
+    Colors, qcolor_name, build_mode_button_font, vertical_scrollbar_style,
+)
+
+
+class InstallerPanel(QWidget):
+    def __init__(self, host, preset_store=None, navigation_style=""):
+        super().__init__()
+        self.host = host
+        self.preset_store = preset_store or PresetStore()
+        self.active_preset_id = None
+        self.active_preset_name = ""
+        self._restoring = False
+        self._reachable = 0
+        self._errors = [""] * 9
+        self._validation_pending = True
+        self.validation = ValidationCoordinator(self)
+        self.validation.completed.connect(self._validation_completed)
+        self._build_error = "Checking installer settings..."
+        self.python_version = ""
+        self._displayed_build_python = None
+        self.setObjectName("installerPanel")
+        self.setStyleSheet(
+            installer_stylesheet()
+            + f"QWidget#installerPanel {{ background: {qcolor_name(Colors.WINDOW)}; }}"
+            + vertical_scrollbar_style("QWidget#installerPanel")
+        )
+        shell = QVBoxLayout(self)
+        shell.setContentsMargins(0, 0, 0, 0)
+        shell.setSpacing(0)
+        header = QWidget()
+        header.setFixedHeight(44)
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(5, 0, 0, 0)
+        self.title_options_slot = QWidget()
+        self.title_options_slot.setFixedSize(34, 34)
+        self.title_options_layout = QHBoxLayout(self.title_options_slot)
+        self.title_options_layout.setContentsMargins(0, 0, 0, 0)
+        header_layout.addWidget(self.title_options_slot, alignment=Qt.AlignLeft | Qt.AlignVCenter)
+        header_layout.addStretch()
+        shell.addWidget(header)
+        outer = QHBoxLayout()
+        shell.addLayout(outer, 1)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.sidebar = QWidget()
+        self.sidebar.setFixedWidth(205)
+        self.sidebar.setStyleSheet("background: #19232d;")
+        side = QVBoxLayout(self.sidebar)
+        side.setContentsMargins(10, 8, 10, 8)
+        side.setSpacing(4)
+        self.mode_selector = QWidget()
+        selector = QHBoxLayout(self.mode_selector)
+        selector.setContentsMargins(0, 0, 0, 0)
+        selector.setSpacing(2)
+        self.mode_buttons = []
+        for mode, text in (("python", "Python"), ("dotnet", "C# .NET")):
+            button = QPushButton(text)
+            button.setCheckable(True)
+            button.setFont(build_mode_button_font())
+            button.setFixedHeight(30)
+            button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            button.clicked.connect(lambda checked=False, mode=mode: host.set_build_mode(mode))
+            selector.addWidget(button)
+            self.mode_buttons.append((button, mode))
+        side.addWidget(self.mode_selector)
+        self.installer_button = QPushButton("Installer Builder")
+        self.installer_button.setCheckable(True)
+        self.installer_button.setFont(build_mode_button_font())
+        self.installer_button.setFixedHeight(30)
+        self.installer_button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.installer_button.clicked.connect(lambda: host.set_build_mode("installer"))
+        self.mode_buttons.append((self.installer_button, "installer"))
+        side.addWidget(self.installer_button)
+        self.nav = QListWidget()
+        # The host's stylesheet is shared with the other modes.
+        self.nav.setStyleSheet(navigation_style)
+        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        side.addWidget(self.nav, 1)
+        outer.addWidget(self.sidebar)
+        self.pages = QStackedWidget()
+        outer.addWidget(self.pages, 1)
+
+        saved = QWidget()
+        layout = QVBoxLayout(saved)
+        heading = QLabel("Saved Setups")
+        heading.setStyleSheet("font-size: 14pt; font-weight: 700;")
+        layout.addWidget(heading)
+        intro = QLabel("Choose a saved setup or start a new installer for an existing application EXE.")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        self.preset_dropdown = QComboBox()
+        layout.addWidget(self.preset_dropdown)
+        self.delete_setup_button = QPushButton("Delete this current chosen setup")
+        self.delete_setup_button.setEnabled(False)
+        self.delete_setup_button.clicked.connect(self.delete_selected_setup)
+        self.preset_dropdown.currentIndexChanged.connect(self.update_delete_setup_action)
+        layout.addWidget(self.delete_setup_button)
+        self.preset_warning = QLabel()
+        self.preset_warning.setWordWrap(True)
+        layout.addWidget(self.preset_warning)
+        layout.addStretch()
+        self.info_page = ApplicationInfoPage()
+        self.folder_page = ApplicationFolderPage()
+        self.files_page = ApplicationFilesPage()
+        self.shortcuts_page = ApplicationShortcutsPage()
+        self.uninstaller_page = ApplicationUninstallerPage()
+        self.documentation_page = ApplicationDocumentationPage(defer_validation=True)
+        self.install_mode_page = SetupInstallModePage()
+        self.compiler_page = CompilerSettingsPage(defer_validation=True)
+        self.finish_page = FinishSetupPage(self)
+        self.sections = [
+            ("Saved Setups", saved), ("Application Info", self.info_page),
+            ("Application Folder", self.folder_page), ("Application Files", self.files_page),
+            ("Shortcuts", self.shortcuts_page), ("Uninstaller", self.uninstaller_page),
+            ("Documentation", self.documentation_page), ("Install Mode", self.install_mode_page),
+            ("Compiler Settings", self.compiler_page), ("Build", self.finish_page),
+        ]
+        self.frames, self.statuses, self.continue_buttons = [], [], []
+        for index, (name, content) in enumerate(self.sections):
+            self.nav.addItem(name)
+            page = QWidget()
+            page_layout = QVBoxLayout(page)
+            page_layout.setContentsMargins(20, 20, 20, 20)
+            title = QLabel("Installer Builder")
+            title.setStyleSheet("font-size: 14pt; font-weight: 700;")
+            page_layout.addWidget(title)
+            frame = QFrame()
+            frame.setObjectName(f"installerSection{index}")
+            frame_layout = QVBoxLayout(frame)
+            frame_layout.setContentsMargins(8, 8, 8, 8)
+            # Source pages used fixed widths appropriate to a separate window.
+            for field in content.findChildren(QLineEdit) + content.findChildren(QComboBox):
+                field.setMinimumWidth(0)
+                field.setMaximumWidth(16777215)
+            if content is self.compiler_page:
+                self.compiler_page.apply_compact_field_widths()
+            for label in content.findChildren(QLabel):
+                label.setWordWrap(True)
+                label.setTextFormat(Qt.PlainText)
+                label.setMinimumWidth(0)
+                label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            for checkbox in content.findChildren(QCheckBox) + content.findChildren(QRadioButton):
+                checkbox.setToolTip(checkbox.text())
+                # Qt checkboxes do not wrap; retain the full wording beside the indicator.
+                lines = [""]
+                for word in checkbox.text().split():
+                    candidate = (lines[-1] + " " + word).strip()
+                    if checkbox.fontMetrics().horizontalAdvance(candidate) > 450 and lines[-1]:
+                        lines.append(word)
+                    else:
+                        lines[-1] = candidate
+                checkbox.setText("\n".join(lines))
+            first = content.layout().itemAt(0)
+            if first and isinstance(first.widget(), QLabel):
+                first.widget().setStyleSheet("font-size: 14pt; font-weight: 700;")
+            content.layout().setContentsMargins(10, 10, 10, 10)
+            frame_layout.addWidget(content)
+            status = QLabel()
+            status.setWordWrap(True)
+            status.setTextFormat(Qt.PlainText)
+            frame_layout.addWidget(status)
+            page_layout.addWidget(frame, 1)
+            self.frames.append(frame)
+            self.statuses.append(status)
+            if index < 9:
+                button = QPushButton("Continue" if index else "Load setup and continue")
+                button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+                button.clicked.connect(lambda checked=False, index=index: self.advance(index))
+                page_layout.addWidget(button, alignment=Qt.AlignRight)
+                self.continue_buttons.append(button)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setWidget(page)
+            self.pages.addWidget(scroll)
+
+        self.info_page.name_input.textChanged.connect(self.folder_page.set_application_name)
+        self.info_page.name_input.textChanged.connect(self.shortcuts_page.set_application_name)
+        self.files_page.executable_input.textChanged.connect(self.info_page.set_executable)
+        self.files_page.executable_input.textChanged.connect(self.compiler_page.set_executable)
+        self.info_page.website_input.textChanged.connect(self.shortcuts_page.website_input.setText)
+        self.shortcuts_page.website_input.textChanged.connect(self.info_page.website_input.setText)
+        self.default_settings = capture_settings(self)
+        self.refresh_presets()
+        self.compiler_page.output_folder_committed.connect(self.save_output_folder)
+        self.finish_page.busy_changed.connect(self.on_build_busy)
+        self.finish_page.completed.connect(self.refresh)
+        self.nav.currentRowChanged.connect(self.show_section)
+        self.refresh_timer = QTimer(self)
+        self.refresh_timer.setSingleShot(True)
+        self.refresh_timer.setInterval(120)
+        self.refresh_timer.timeout.connect(self.refresh)
+        python_input = getattr(host, "python_entry_input", None)
+        if isinstance(python_input, QLineEdit):
+            python_input.textChanged.connect(self.settings_changed)
+        for _, content in self.sections[1:9]:
+            for field in content.findChildren(QLineEdit):
+                field.textChanged.connect(self.settings_changed)
+            for field in content.findChildren(QCheckBox) + content.findChildren(QRadioButton):
+                field.toggled.connect(self.settings_changed)
+            for field in content.findChildren(QComboBox):
+                field.currentIndexChanged.connect(self.settings_changed)
+        model = self.files_page.files_list.model()
+        for signal in (model.rowsInserted, model.rowsRemoved, model.dataChanged):
+            signal.connect(self.settings_changed)
+        self.nav.setCurrentRow(0)
+        self.refresh()
+        from exe_builder.ui.ui_diagnostics import UIDiagnostics
+        self.diagnostics = UIDiagnostics.from_environment(self)
+
+    def settings_changed(self, *_):
+        if not self._restoring:
+            self.validation.invalidate()
+            self._mark_validation_pending()
+            self.refresh_timer.start()
+
+    def _mark_validation_pending(self):
+        self._validation_pending = True
+        self.python_version = ""
+        self._build_error = PENDING
+        self.finish_page.build_button.setEnabled(False)
+        for button in self.continue_buttons:
+            button.setEnabled(False)
+
+    def section_errors(self):
+        return self._errors
+
+    def build_error(self):
+        return self._build_error
+
+    def refresh(self, purpose=None):
+        if self._restoring:
+            return
+        self.refresh_timer.stop()
+        self._mark_validation_pending()
+        self._render_validation()
+        config = SetupConfig.from_window(self)
+        # Keep the version line in place while rechecking the same interpreter.
+        if config.build_python != self._displayed_build_python:
+            self._displayed_build_python = config.build_python
+            self.compiler_page.python_label.setText("Build Python: " + (config.build_python or
+                "select an interpreter in Python EXE Builder."))
+        self.validation.request(config, self.compiler_page.needs_password(),
+                                self.finish_page.output, purpose)
+        diagnostics = getattr(self, "diagnostics", None)
+        if diagnostics:
+            diagnostics.record("validation_requested")
+
+    def _validation_completed(self, purpose, result):
+        self._validation_pending = False
+        self._errors = result.errors
+        self._build_error = result.build_error
+        self.python_version = result.python_version
+        self._displayed_build_python = result.config.build_python
+        # Missing passwords skip interpreter probing; keep its existing label
+        # so toggling the password option does not shift the form.
+        if not self.compiler_page.needs_password():
+            self.compiler_page.python_label.setText(
+                "Build Python: " + (result.config.build_python or "not selected")
+                + (" (Python " + result.python_version + ")" if result.python_version else ""))
+        if self.nav.currentRow() == 9 and not self.finish_page.busy:
+            self.finish_page.summary.setPlainText(self.finish_page.summary_text(result.config))
+        self.finish_page.artifact_exists = result.artifact_exists
+        self.documentation_page.validation_label.setText(self._errors[6])
+        self.compiler_page.validation_label.setText(self._errors[8])
+        diagnostics = getattr(self, "diagnostics", None)
+        if diagnostics:
+            diagnostics.record("validation_completed", duration_ms=result.duration_ms)
+        if purpose and purpose[0] == "restore":
+            self._reachable = next((i for i in range(1, 9) if self._errors[i]), 9) if purpose[1] else 1
+            self.nav.setCurrentRow(1)
+        elif purpose and purpose[0] == "advance" and not self._errors[purpose[1]]:
+            self._reachable = max(self._reachable, purpose[1] + 1)
+            self.nav.setCurrentRow(purpose[1] + 1)
+        self._render_validation()
+        if purpose and purpose[0] == "build":
+            self.finish_page.build_validated(result)
+
+    def _render_validation(self):
+        busy = self.finish_page.busy
+        self.update_delete_setup_action()
+        build_error = self._build_error
+        for i, (name, _) in enumerate(self.sections):
+            error = self._errors[i] if i < 9 else build_error
+            available = i <= self._reachable
+            color = Colors.SUCCESS if not error and available else Colors.ERROR if available else Colors.MUTED_BORDER
+            if self._validation_pending and available and (i == 9 or i == self.nav.currentRow()):
+                color = Colors.MUTED_BORDER
+            style = f"QFrame#installerSection{i} {{ border: 2px solid {qcolor_name(color)}; border-radius: 6px; }}"
+            if self.frames[i].styleSheet() != style:
+                self.frames[i].setStyleSheet(style)
+            text = error if available and error else f"{name} ready" if available else "Complete the earlier tabs to continue."
+            if self._validation_pending and available and i == self.nav.currentRow():
+                text = PENDING
+            if self.statuses[i].text() != text:
+                self.statuses[i].setText(text)
+            style = f"color: {qcolor_name(color) if available else '#aaaaaa'};"
+            if self.statuses[i].styleSheet() != style:
+                self.statuses[i].setStyleSheet(style)
+            item = self.nav.item(i)
+            if item.foreground().color() != Colors.WHITE:
+                item.setForeground(Colors.WHITE)
+            flags = item.flags() | Qt.ItemIsEnabled if available and not busy else item.flags() & ~Qt.ItemIsEnabled
+            if item.flags() != flags:
+                item.setFlags(flags)
+            if i < 9:
+                self.continue_buttons[i].setEnabled(not busy and not self._validation_pending and not error and available)
+                self.sections[i][1].setEnabled(not busy)
+        self.finish_page.update_actions(build_error=build_error)
+        if not busy and self.nav.currentRow() == 9 and self.finish_page.outcome is None:
+            self.update_build_status()
+
+    def update_build_status(self):
+        status = self.finish_page.status
+        text = self._build_error or "Ready to build installer."
+        color = (Colors.MUTED_BORDER if self._validation_pending else
+                 Colors.ERROR if self._build_error else Colors.SUCCESS)
+        style = f"color: {qcolor_name(color)};"
+        if status.text() != text:
+            status.setText(text)
+        if status.styleSheet() != style:
+            status.setStyleSheet(style)
+
+    def advance(self, index):
+        if self.finish_page.busy:
+            return
+        if index == 0:
+            self.load_selected_setup()
+        else:
+            self.refresh(purpose=("advance", index))
+
+    def show_section(self, index):
+        if index < 0:
+            return
+        diagnostics = getattr(self, "diagnostics", None)
+        if diagnostics is None:
+            self._show_section(index)
+            return
+        token = diagnostics.begin_switch(index)
+        try:
+            self._show_section(index)
+        finally:
+            diagnostics.end_switch(token)
+
+    def _show_section(self, index):
+        self.pages.setCurrentIndex(index)
+        if index == 9 and not self.finish_page.busy:
+            self.finish_page.prepare(build_error=self._build_error)
+            if self.finish_page.outcome is None:
+                self.update_build_status()
+
+    def on_build_busy(self, busy):
+        self.host.building = busy
+        self.host._apply_build_mode_button_state(self.host.build_mode)
+        self.finish_page.build_button.setText("Cancel Build" if busy else "Build Setup")
+        self._render_validation()
+        if not busy and getattr(self.host, "_installer_close_pending", False):
+            self.host.close()
+
+
+    def update_delete_setup_action(self):
+        self.delete_setup_button.setEnabled(
+            bool(self.preset_dropdown.currentData())
+            and not self.finish_page.busy)
+
+    def confirm_delete_setup(self, name):
+        dialog = QMessageBox(self)
+        dialog.setOption(QMessageBox.Option.DontUseNativeDialog, True)
+        dialog.setWindowTitle("Delete Saved Setup")
+        dialog.setTextFormat(Qt.TextFormat.PlainText)
+        dialog.setText(f"Delete this saved setup?\n\n{name}")
+        dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
+        dialog.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        dialog.setEscapeButton(QMessageBox.StandardButton.Cancel)
+        style_white_dialog(dialog)
+        result = dialog.exec()
+        dialog.deleteLater()
+        return result == QMessageBox.StandardButton.Yes
+
+    def delete_selected_setup(self):
+        preset_id = self.preset_dropdown.currentData()
+        if not preset_id or self.finish_page.busy:
+            return
+        if not self.confirm_delete_setup(self.preset_dropdown.currentText()):
+            return
+        try:
+            self.preset_store.delete(preset_id)
+        except (OSError, ValueError) as error:
+            self.preset_warning.setText(f"Could not delete saved setup: {error}")
+            self.preset_warning.setVisible(True)
+            return
+        if self.active_preset_id == preset_id:
+            self.active_preset_id = None
+            self.active_preset_name = ""
+        self.refresh_presets()
+
+    def refresh_presets(self, selected_id=None):
+        self.preset_dropdown.clear()
+        self.preset_dropdown.addItem("New setup", None)
+        try:
+            presets, errors = self.preset_store.list_presets()
+            for preset in presets:
+                self.preset_dropdown.addItem(preset["name"], preset["id"])
+            self.preset_warning.setText(
+                f"Skipped {len(errors)} unreadable or unsupported saved setup(s)." if errors else "")
+        except OSError as error:
+            self.preset_warning.setText(f"Could not read saved setups: {error}")
+        self.preset_warning.setVisible(bool(self.preset_warning.text()))
+        index = self.preset_dropdown.findData(selected_id)
+        self.preset_dropdown.setCurrentIndex(max(0, index))
+
+
+    def load_selected_setup(self):
+        try:
+            preset_id = self.preset_dropdown.currentData()
+            preset = self.preset_store.load(preset_id) if preset_id else None
+            self._restoring = True
+            restore_settings(self, preset["settings"] if preset else self.default_settings)
+            self.active_preset_id = preset["id"] if preset else None
+            self.active_preset_name = preset["name"] if preset else ""
+        except (OSError, ValueError) as error:
+            self._restoring = False
+            self.preset_warning.setText(f"Could not load saved setup: {error}")
+            self.preset_warning.setVisible(True)
+            return False
+        self._restoring = False
+        self._reachable = 1
+        self.finish_page.output = None
+        self.finish_page.artifact_exists = False
+        self.finish_page.outcome = None
+        self.refresh(purpose=("restore", bool(preset)))
+        return True
+
+
+    def save_output_folder(self):
+        if self.active_preset_id is None:
+            return
+        status = self.compiler_page.output_save_status
+        try:
+            preset = self.preset_store.load(self.active_preset_id)
+            settings = preset["settings"]
+            folder = self.compiler_page.output_folder_input.text()
+            if settings["compiler_page.output_folder_input"] != folder:
+                settings["compiler_page.output_folder_input"] = folder
+                self.preset_store.save(preset["name"], settings, preset["id"])
+            status.clear()
+            status.hide()
+        except (OSError, ValueError) as error:
+            status.setText(f"Output location was not saved: {error}")
+            status.show()
