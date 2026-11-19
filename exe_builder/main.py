@@ -3577,14 +3577,14 @@ class EXEBuilderApp(QWidget):
 
     def _place_build_options_button(self, mode):
         """Keep the shared options menu in the active workflow's top header."""
-        header_layout = (
-            self.title_options_layout
-            if mode == "python" else self.dotnet_title_options_layout
-        )
-        for layout in (
-            self.title_options_layout,
-            self.dotnet_title_options_layout,
-        ):
+        headers = {
+            "python": self.title_options_layout,
+            "dotnet": self.dotnet_title_options_layout,
+        }
+        if hasattr(self, "installer_panel"):
+            headers["installer"] = self.installer_panel.title_options_layout
+        header_layout = headers[mode]
+        for layout in headers.values():
             layout.removeWidget(self.build_options_btn)
         header_layout.addWidget(self.build_options_btn)
         self.build_options_btn.show()
@@ -3602,8 +3602,7 @@ class EXEBuilderApp(QWidget):
             return
         self.build_mode = mode
         self.build_mode_stack.setCurrentIndex({"python": 0, "dotnet": 1, "installer": 2}[mode])
-        if mode != "installer":
-            self._place_build_options_button(mode)
+        self._place_build_options_button(mode)
         self._apply_build_mode_button_state(mode)
         self.setFixedSize(
             *(PYTHON_APP_FIXED_SIZE if mode == "python" else DOTNET_APP_FIXED_SIZE)
