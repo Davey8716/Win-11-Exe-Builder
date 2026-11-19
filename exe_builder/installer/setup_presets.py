@@ -107,6 +107,7 @@ def restore_settings(window, settings):
     finally:
         del blockers
     window.folder_page.update_location()
+    window.shortcuts_page.website_input.setText(window.info_page.website_input.text())
     window.shortcuts_page.update_folder_controls()
     window.uninstaller_page.update_controls()
     window.install_mode_page.update_mode_help()

@@ -62,6 +62,36 @@ def test_compiler_short_fields_keep_compact_widths_in_panel(panel):
     panel.hide()
 
 
+def test_website_shortcut_address_syncs_and_survives_preset_restore(panel):
+    from exe_builder.installer.setup_config import SetupConfig
+    from exe_builder.installer.setup_presets import restore_settings
+
+    shortcuts = panel.shortcuts_page
+    assert not shortcuts.website_input.isEnabled()
+    panel.info_page.website_input.setText("https://example.com")
+    assert shortcuts.website_input.text() == "https://example.com"
+    shortcuts.no_start_menu_folder.setChecked(False)
+    assert not shortcuts.website_input.isEnabled()
+    shortcuts.website_shortcut.setChecked(True)
+    assert shortcuts.website_input.isEnabled()
+    shortcuts.website_input.setText("https://example.com/support")
+    assert panel.info_page.website_input.text() == "https://example.com/support"
+    assert SetupConfig.from_window(panel).website == "https://example.com/support"
+
+    settings = capture_settings(panel)
+    shortcuts.website_input.clear()
+    restore_settings(panel, settings)
+    wait_validation(panel)
+    assert shortcuts.website_input.text() == "https://example.com/support"
+    assert shortcuts.website_input.isEnabled()
+    shortcuts.website_shortcut.setChecked(False)
+    assert not shortcuts.website_input.isEnabled()
+    shortcuts.website_shortcut.setChecked(True)
+    shortcuts.no_start_menu_folder.setChecked(True)
+    assert not shortcuts.website_input.isEnabled()
+    assert shortcuts.website_input.text() == "https://example.com/support"
+
+
 def test_encryption_checkbox_requires_password_and_remembers_choice(panel):
     compiler = panel.compiler_page
     assert not compiler.encrypt_files.isChecked()
