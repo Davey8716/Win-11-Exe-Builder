@@ -12,6 +12,13 @@ $memory = $null
 $zip = $null
 $backupRoot = $null
 
+function Report-Progress([int]$percent) {
+    if ($job.progress) {
+        # Progress reporting must never interrupt installation or rollback.
+        try { [IO.File]::WriteAllText($job.progress, [string]$percent, $utf8) } catch { }
+    }
+}
+
 function Hash-Bytes([byte[]]$data) {
     return ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($data))).Replace('-', '').ToLower()
 }
@@ -140,6 +147,10 @@ try {
     $expected = @{}
     foreach ($property in $manifest.files.PSObject.Properties) { $expected[$property.Name] = $property.Value }
     $seen = @{}
+    [long]$totalBytes = 0
+    [long]$installedBytes = 0
+    foreach ($entry in $zip.Entries) { $totalBytes += $entry.Length }
+    Report-Progress 25
     foreach ($entry in $zip.Entries) {
         $relative = $entry.FullName.Replace('/', '\')
         $target = [IO.Path]::GetFullPath((Join-Path $destination $relative))
@@ -156,8 +167,11 @@ try {
         if ((Hash-Bytes $fileBytes) -ne $expected[$entry.FullName]) { throw 'Damaged application file.' }
         Write-Managed $target $fileBytes
         $recordedFiles[$entry.FullName] = $expected[$entry.FullName]
+        $installedBytes += $entry.Length
+        Report-Progress (25 + [int][Math]::Floor(55 * $installedBytes / [Math]::Max(1, $totalBytes)))
     }
     if ($seen.Count -ne $expected.Count) { throw 'Missing application files.' }
+    Report-Progress 80
     if ($uninstaller.enabled) {
         $uninstallBytes = [IO.File]::ReadAllBytes($job.uninstaller_path)
         if ((Hash-Bytes $uninstallBytes) -ne $job.uninstaller_hash) { throw 'Uninstaller was changed or damaged.' }
@@ -179,6 +193,7 @@ try {
         Write-Managed $uninstallPath $uninstallBytes
     }
     $legacy = Join-Path $metadata 'uninstall.ps1'
+    Report-Progress 85
     if (Test-Path -LiteralPath $legacy) { Save-Original $legacy; [IO.File]::Delete($legacy) }
     $exe = Join-Path $destination $manifest.executable
     $safeName = ($manifest.name -replace '[<>:"/\\|?*\x00-\x1f]', '_').TrimEnd('.', ' ')
@@ -220,6 +235,7 @@ try {
         $desktop = if ($admin) { [Environment]::GetFolderPath('CommonDesktopDirectory') } else { $job.user_desktop }
         Make-Shortcut (Join-Path $desktop ($safeName + '.lnk')) $exe '' $destination
     }
+    Report-Progress 90
     $registryTouched = $true
     if ($uninstaller.enabled -and $uninstaller.register) {
     [void](New-Item -Path $registry -Force)
@@ -237,6 +253,7 @@ try {
         files=$recordedFiles; shortcuts=$shortcutRecords; directories=$dirs; mode=$job.mode; registry=$registry;
         uninstaller_filename=$uninstallName}
     Write-Managed $recordPath ($utf8.GetBytes(($record | ConvertTo-Json -Depth 12)))
+    Report-Progress 98
     # Mark success before deleting backups; if the result cannot be written we roll back.
     [IO.File]::WriteAllText($job.result, '{"success":true}', $utf8)
 } catch {

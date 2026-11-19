@@ -10,6 +10,7 @@ from pathlib import Path, PureWindowsPath
 import subprocess
 import sys
 import tempfile
+import threading
 import zipfile
 
 from PySide6.QtCore import QThread, Qt, Signal
@@ -52,7 +53,42 @@ def verified_script(path, data):
             "& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString($b)))")
 
 
-def run_worker(script, job, directory, admin):
+def run_worker(script, job, directory, admin, progress=None):
+    if progress is None:
+        return _run_worker(script, job, directory, admin)
+    # Pre-create with the UI user's permissions so progress remains readable
+    # when the installation worker runs under an elevated account.
+    path = directory / "progress.txt"
+    path.write_text("20", encoding="utf-8")
+    job = dict(job, progress=str(path))
+    stopped = threading.Event()
+    last = 19
+
+    def read_progress():
+        nonlocal last
+        try:
+            value = int(path.read_text(encoding="utf-8-sig").strip())
+        except (OSError, ValueError):
+            return  # The worker may be in the middle of updating the file.
+        if last < value <= 99:
+            last = value
+            progress(value)
+
+    def monitor():
+        while not stopped.wait(0.1):
+            read_progress()
+
+    watcher = threading.Thread(target=monitor, name="install-progress", daemon=True)
+    watcher.start()
+    try:
+        return _run_worker(script, job, directory, admin)
+    finally:
+        stopped.set()
+        watcher.join()
+        read_progress()
+
+
+def _run_worker(script, job, directory, admin):
     # Create the file with the UI user's permissions before elevation. The
     # worker overwrites it in place so the UI can read and clean it up afterward.
     result_path = Path(job["result"])
@@ -133,14 +169,17 @@ def validate_archive(data, manifest):
 class Task(QThread):
     success = Signal(object)
     failure = Signal(str)
+    progress = Signal(int)
 
-    def __init__(self, action, parent=None):
+    def __init__(self, action, parent=None, *, report_progress=False):
         super().__init__(parent)
         self.action = action
+        self.report_progress = report_progress
 
     def run(self):
         try:
-            self.success.emit(self.action())
+            result = self.action(self.progress.emit) if self.report_progress else self.action()
+            self.success.emit(result)
         except Exception as error:
             self.failure.emit(str(error))
 
@@ -339,11 +378,15 @@ class InstallPage(QWizardPage):
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.status)
         self.progress = QProgressBar()
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        self.progress.setFormat("%p%")
         layout.addWidget(self.progress)
         layout.addStretch()
 
     def initializePage(self):
         self.done = False
+        self.progress.setValue(0)
         try:
             action = self.owner.install_action()
         except Exception as error:
@@ -353,9 +396,9 @@ class InstallPage(QWizardPage):
         self.owner.installing = True
         self.owner.button(QWizard.WizardButton.BackButton).setEnabled(False)
         self.owner.button(QWizard.WizardButton.CancelButton).setEnabled(False)
-        self.progress.setRange(0, 0)
         self.status.setText("Installing files, shortcuts, and uninstall information...")
-        self.task = Task(action, self)
+        self.task = Task(action, self, report_progress=True)
+        self.task.progress.connect(self.progress.setValue)
         self.task.success.connect(self.success)
         self.task.failure.connect(self.failure)
         self.task.finished.connect(self.stopped)
@@ -366,13 +409,11 @@ class InstallPage(QWizardPage):
 
     def success(self, _):
         self.done = True
-        self.progress.setRange(0, 1)
-        self.progress.setValue(1)
+        self.progress.setValue(100)
         self.status.setText("Installation complete. Click Next to continue.")
         self.completeChanged.emit()
 
     def failure(self, message):
-        self.progress.setRange(0, 1)
         self.progress.setValue(0)
         self.status.setText("Installation failed: " + message + "\nGo Back to change settings and retry.")
 
@@ -516,9 +557,11 @@ class InstallerWizard(QWizard):
                    user_programs=str(Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs"),
                    user_desktop=self.user_desktop())
 
-        def action():
+        def action(progress=lambda value: None):
+            progress(1)
             if self.archive is None:
                 self.archive = self.read_payload()
+            progress(10)
             with tempfile.TemporaryDirectory(prefix="exe-setup-install-") as temporary:
                 directory = Path(temporary)
                 archive = directory / "files.zip"
@@ -528,7 +571,8 @@ class InstallerWizard(QWizard):
                            uninstaller_hash=(hashlib.sha256((BUNDLE / "Uninstall.exe").read_bytes()).hexdigest()
                                              if self.manifest.get("uninstaller", {}).get("enabled", True) else ""),
                            result=str(directory / "result.json"))
-                run_worker(BUNDLE / "install_worker.ps1", job, directory, job["mode"] == "admin")
+                progress(20)
+                run_worker(BUNDLE / "install_worker.ps1", job, directory, job["mode"] == "admin", progress)
 
         return action
 
