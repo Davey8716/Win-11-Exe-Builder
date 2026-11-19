@@ -274,9 +274,12 @@ class InstallerPanel(QWidget):
         self._build_error = result.build_error
         self.python_version = result.python_version
         self._displayed_build_python = result.config.build_python
-        self.compiler_page.python_label.setText(
-            "Build Python: " + (result.config.build_python or "not selected")
-            + (" (Python " + result.python_version + ")" if result.python_version else ""))
+        # Missing passwords skip interpreter probing; keep its existing label
+        # so toggling the password option does not shift the form.
+        if not self.compiler_page.needs_password():
+            self.compiler_page.python_label.setText(
+                "Build Python: " + (result.config.build_python or "not selected")
+                + (" (Python " + result.python_version + ")" if result.python_version else ""))
         if self.nav.currentRow() == 9 and not self.finish_page.busy:
             self.finish_page.summary.setPlainText(self.finish_page.summary_text(result.config))
         self.finish_page.artifact_exists = result.artifact_exists

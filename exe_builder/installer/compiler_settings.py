@@ -107,8 +107,10 @@ class CompilerSettingsPage(QWidget):
             self.filename_input.setText(path.stem + "_Setup" if has_exe else "")
 
     def needs_password(self):
-        return (self.saved_password_required and not self.remove_password_requirement.isChecked()
-                and not self.password_input.text())
+        required = self.encrypt_files.isChecked() or (
+            self.saved_password_required and not self.remove_password_requirement.isChecked()
+        )
+        return required and not self.password_input.text()
 
     def set_password_visible(self, visible):
         self.password_input.setEchoMode(
@@ -194,7 +196,7 @@ class CompilerSettingsPage(QWidget):
 
     def validation_message(self):
         if self.needs_password():
-            return "Re-enter the saved setup's password, or remove its password requirement."
+            return "Enter a password or untick the password option."
         folder = self.output_folder_input.text().strip()
         if folder and not Path(folder).is_dir():
             return "Choose an existing output folder, or leave it empty for the default."
