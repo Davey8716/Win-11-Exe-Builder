@@ -26,7 +26,7 @@ BOOL_FIELDS = {
                        "website_shortcut", "desktop_shortcut"),
     "uninstaller_page": ("create_uninstaller", "register_app"),
     "install_mode_page": ("administrative_mode", "ask_at_startup", "allow_command_line_override"),
-    "compiler_page": ("encrypt_files",),
+    "compiler_page": ("encrypt_files", "sync_exe_name"),
 }
 
 
@@ -52,6 +52,7 @@ def migrate_settings(settings):
     if isinstance(settings, dict):
         settings = dict(settings)
         settings.setdefault("info_page.sync_exe_name", False)
+        settings.setdefault("compiler_page.sync_exe_name", False)
     if isinstance(settings, dict) and "shortcuts_page.uninstall_shortcut" in settings:
         settings = dict(settings)
         settings.pop("shortcuts_page.uninstall_shortcut")
@@ -112,6 +113,7 @@ def restore_settings(window, settings):
     finally:
         del blockers
     window.info_page.set_executable(window.files_page.executable_input.text())
+    window.compiler_page.set_executable(window.files_page.executable_input.text())
     window.folder_page.update_location()
     window.shortcuts_page.website_input.setText(window.info_page.website_input.text())
     window.shortcuts_page.update_folder_controls()

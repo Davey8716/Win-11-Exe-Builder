@@ -194,6 +194,7 @@ class InstallerPanel(QWidget):
         self.info_page.name_input.textChanged.connect(self.folder_page.set_application_name)
         self.info_page.name_input.textChanged.connect(self.shortcuts_page.set_application_name)
         self.files_page.executable_input.textChanged.connect(self.info_page.set_executable)
+        self.files_page.executable_input.textChanged.connect(self.compiler_page.set_executable)
         self.info_page.website_input.textChanged.connect(self.shortcuts_page.website_input.setText)
         self.shortcuts_page.website_input.textChanged.connect(self.info_page.website_input.setText)
         self.default_settings = capture_settings(self)

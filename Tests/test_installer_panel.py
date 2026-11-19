@@ -104,6 +104,64 @@ def test_application_name_sync_preset_round_trip_and_legacy(panel, tmp_path):
     assert panel.info_page.name_input.text() == "Legacy name"
 
 
+def test_setup_filename_sync_is_independent_and_tracks_original_exe(panel):
+    compiler = panel.compiler_page
+    info = panel.info_page
+    assert not compiler.sync_exe_name.isChecked()
+    compiler.filename_input.setText("ManualSetup")
+    panel.files_page.executable_input.setText(r"C:\builds\Tool_Python3.14_2026-11-19_1430.exe")
+    assert compiler.filename_input.text() == "ManualSetup"
+    compiler.sync_exe_name.setChecked(True)
+    assert compiler.filename_input.isReadOnly()
+    assert compiler.filename_input.text() == "Tool_Python3.14_2026-11-19_1430_Setup"
+    assert not info.sync_exe_name.isChecked()
+    info.name_input.setText("Different display name")
+    assert compiler.filename_input.text() == "Tool_Python3.14_2026-11-19_1430_Setup"
+    info.sync_exe_name.setChecked(True)
+    panel.files_page.executable_input.setText(r"C:\builds\Next_Setup.EXE")
+    assert compiler.filename_input.text() == "Next_Setup_Setup"
+    assert info.name_input.text() == "Next_Setup"
+    compiler.sync_exe_name.setChecked(False)
+    assert not compiler.filename_input.isReadOnly()
+    assert compiler.filename_input.text() == "Next_Setup_Setup"
+    compiler.filename_input.setText("ManualAgain")
+    panel.files_page.executable_input.setText(r"C:\builds\Other.exe")
+    assert compiler.filename_input.text() == "ManualAgain"
+    compiler.sync_exe_name.setChecked(True)
+    panel.files_page.executable_input.clear()
+    assert compiler.filename_input.text() == ""
+    assert not compiler.sync_hint.isHidden()
+    panel.files_page.executable_input.setText(r"C:\builds\source.py")
+    assert compiler.filename_input.text() == ""
+
+
+def test_setup_filename_sync_presets_and_output_path(panel, tmp_path):
+    from exe_builder.installer.setup_config import SetupConfig
+    from exe_builder.installer.setup_presets import restore_settings
+
+    exe = populate(panel, tmp_path)
+    panel.compiler_page.sync_exe_name.setChecked(True)
+    config = SetupConfig.from_window(panel)
+    assert config.output == tmp_path / "App_Setup.exe"
+    assert config.executable == str(exe)
+    settings = capture_settings(panel)
+    preset = panel.preset_store.save("Synced setup", settings)
+    saved = panel.preset_store.load(preset["id"])["settings"]
+    saved["compiler_page.filename_input"] = "StaleSetup"
+    panel.compiler_page.sync_exe_name.setChecked(False)
+    restore_settings(panel, saved)
+    assert panel.compiler_page.sync_exe_name.isChecked()
+    assert panel.compiler_page.filename_input.isReadOnly()
+    assert panel.compiler_page.filename_input.text() == "App_Setup"
+    legacy = dict(settings)
+    legacy.pop("compiler_page.sync_exe_name")
+    legacy["compiler_page.filename_input"] = "LegacySetup"
+    restore_settings(panel, legacy)
+    assert not panel.compiler_page.sync_exe_name.isChecked()
+    assert not panel.compiler_page.filename_input.isReadOnly()
+    assert panel.compiler_page.filename_input.text() == "LegacySetup"
+
+
 def test_python_selection_invalidates_readiness_and_updates_summary(panel, tmp_path):
     populate(panel, tmp_path)
     assert panel.finish_page.build_button.isEnabled()

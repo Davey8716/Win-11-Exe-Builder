@@ -1,4 +1,4 @@
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QPixmap
@@ -47,6 +47,19 @@ class CompilerSettingsPage(QWidget):
             layout, "Setup EXE filename (without .exe)", "Example: MyAppSetup",
         )
         self.filename_input.setText("mysetup")
+        self.sync_exe_name = QCheckBox("Use original EXE name")
+        layout.addWidget(self.sync_exe_name)
+        self.filename_help = QLabel(
+            "Uses the original EXE name with _Setup appended. This names the installer file only."
+        )
+        self.filename_help.setWordWrap(True)
+        layout.addWidget(self.filename_help)
+        self.sync_hint = QLabel("Select an application EXE on Application Files to fill this filename.")
+        self.sync_hint.setWordWrap(True)
+        self.sync_hint.hide()
+        layout.addWidget(self.sync_hint)
+        self._executable = ""
+        self.sync_exe_name.toggled.connect(self.update_filename_sync)
         self.icon_input = self.add_field(
             layout, "Setup EXE icon (optional .ico file)", "Leave empty to use the default setup icon",
             self.browse_icon,
@@ -79,6 +92,19 @@ class CompilerSettingsPage(QWidget):
         for field in (self.output_folder_input, self.filename_input, self.icon_input, self.password_input):
             field.textChanged.connect(self.update_validation)
         self.update_password_state()
+
+    def set_executable(self, executable):
+        self._executable = executable.strip()
+        self.update_filename_sync()
+
+    def update_filename_sync(self):
+        synced = self.sync_exe_name.isChecked()
+        self.filename_input.setReadOnly(synced)
+        path = PureWindowsPath(self._executable)
+        has_exe = bool(self._executable) and path.suffix.lower() == ".exe"
+        self.sync_hint.setVisible(synced and not has_exe)
+        if synced:
+            self.filename_input.setText(path.stem + "_Setup" if has_exe else "")
 
     def needs_password(self):
         return (self.saved_password_required and not self.remove_password_requirement.isChecked()
