@@ -3,7 +3,7 @@ import time
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton
 from PySide6.QtTest import QTest
 
 from exe_builder.installer.panel import InstallerPanel
@@ -133,13 +133,16 @@ def test_busy_locks_inputs_and_keeps_cancellation(panel, tmp_path):
     panel.on_build_busy(True)
     assert panel.host.building
     assert not panel.info_page.isEnabled()
-    assert not panel.finish_page.build_button.isEnabled()
-    assert not panel.cancel_button.isHidden()
-    panel.cancel_button.click()
+    assert panel.finish_page.build_button.isEnabled()
+    assert panel.finish_page.build_button.text() == "Cancel Build"
+    assert len([button for button in panel.finish_page.findChildren(QPushButton)
+                if button.text() == "Cancel Build"]) == 1
+    panel.finish_page.build_button.click()
     worker.cancel.assert_called_once()
     worker.isRunning.return_value = False
     panel.on_build_busy(False)
     assert panel.info_page.isEnabled()
+    assert panel.finish_page.build_button.text() == "Build Setup"
 
 
 def test_build_page_keeps_existing_artifact_on_revisit(panel, tmp_path):

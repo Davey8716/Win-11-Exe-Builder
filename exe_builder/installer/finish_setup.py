@@ -217,9 +217,9 @@ class FinishSetupPage(QWidget):
         if build_error is None:
             build_error = self.window.build_error()
         ready = not self.busy and not build_error
-        self.build_button.setEnabled(ready)
+        self.build_button.setEnabled(self.busy or ready)
         from exe_builder.ui.styles import Colors, filled_button, build_disabled_button
-        style = filled_button(Colors.SUCCESS) if ready else build_disabled_button()
+        style = filled_button(Colors.TITLE_BG if self.busy else Colors.SUCCESS) if self.busy or ready else build_disabled_button()
         if self.build_button.styleSheet() != style:
             self.build_button.setStyleSheet(style)
         self.save_button.setEnabled(not self.busy)
@@ -248,6 +248,7 @@ class FinishSetupPage(QWidget):
 
     def build(self):
         if self.busy:
+            self.cancel_build()
             return
         self.status.setText("Checking installer settings...")
         self.window.refresh(purpose=("build",))
