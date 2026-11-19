@@ -149,6 +149,39 @@ class SetupTests(unittest.TestCase):
             worker.build()
         self.assertFalse(self.config.output.exists())
 
+    def test_build_progress_tracks_both_compilers_and_successful_publish(self):
+        self.config.output_folder = str(self.root)
+        for include_uninstaller in (False, True):
+            with self.subTest(uninstaller=include_uninstaller):
+                self.config.uninstaller["enabled"] = include_uninstaller
+                worker = BuildThread(self.config)
+                values = []
+                worker.progress.connect(values.append)
+
+                def compile_fixture(command, work, log_file):
+                    for message in ("Running Analysis", "Building PYZ", "Building PKG", "Building EXE"):
+                        worker.report_compiler_output(message)
+                    # Repeated or late log messages must not move backwards.
+                    worker.report_compiler_output("Running Analysis")
+                    self.assertLess(values[-1], 100)
+                    output = Path(command[command.index("--distpath") + 1])
+                    output.mkdir(exist_ok=True)
+                    name = command[command.index("--name") + 1]
+                    (output / (name + ".exe")).write_bytes(b"MZfixture")
+
+                def progress(value):
+                    if value == 100:
+                        self.assertEqual(self.config.output.read_bytes(), b"MZfixture")
+
+                worker.progress.connect(progress)
+                with patch("importlib.util.find_spec", return_value=object()), patch.object(
+                        worker, "run_compiler", side_effect=compile_fixture):
+                    worker.build()
+                self.assertEqual(values, sorted(set(values)))
+                self.assertEqual(values[-1], 100)
+                self.assertTrue(any(20 < value < 55 for value in values))
+                self.assertTrue(any(55 < value < 95 for value in values))
+
     def test_failure_or_cancellation_preserves_existing_setup(self):
         self.config.output_folder = str(self.root)
         self.config.output.write_bytes(b"MZprevious setup")

@@ -516,6 +516,18 @@ def test_validated_build_starts_worker_with_checked_snapshot(panel, tmp_path, mo
     assert factory.call_args.args[0].name == "Example"
     worker.start.assert_called_once()
     assert panel.host.building
+    page = panel.finish_page
+    assert (page.progress.minimum(), page.progress.maximum(), page.progress.value()) == (0, 100, 0)
+    assert page.progress.isTextVisible()
+    update_progress = worker.progress.connect.call_args.args[0]
+    update_progress(48)
+    assert page.progress.value() == 48
+    page.cancel_build()
+    update_progress(70)
+    assert page.progress.value() == 48
+    page.on_cancelled()
+    page.on_stopped()
+    assert page.progress.value() == 0
     worker.isRunning.return_value = False
     panel.on_build_busy(False)
 

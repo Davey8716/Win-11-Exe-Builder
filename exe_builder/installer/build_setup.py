@@ -25,6 +25,7 @@ class BuildCancelled(Exception):
 
 class BuildThread(QThread):
     stage = Signal(str)
+    progress = Signal(int)
     log = Signal(str)
     succeeded = Signal(str)
     failed = Signal(str)
@@ -34,6 +35,33 @@ class BuildThread(QThread):
         super().__init__(parent)
         self.config = config
         self.stop_requested = threading.Event()
+        self._progress = 0
+        self._compiler_range = (20, 95)
+
+    def report_progress(self, value):
+        value = max(self._progress, min(100, int(value)))
+        if value != self._progress:
+            self._progress = value
+            self.progress.emit(value)
+
+    def report_compiler_output(self, output):
+        # PyInstaller exposes stages rather than an exact percentage. Map those
+        # milestones into this compiler's share of the overall build.
+        milestones = (
+            ("Running Analysis", 10),
+            ("Processing standard module hook", 25),
+            ("Processing module hooks", 40),
+            ("Performing binary vs. data reclassification", 50),
+            ("Looking for dynamic libraries", 55),
+            ("Building PYZ", 65),
+            ("Building PKG", 75),
+            ("Building EXE", 90),
+            ("Build complete!", 100),
+        )
+        start, end = self._compiler_range
+        for marker, percent in milestones:
+            if marker in output:
+                self.report_progress(start + (end - start) * percent / 100)
 
     def cancel(self):
         self.stop_requested.set()
@@ -53,7 +81,9 @@ class BuildThread(QThread):
 
     def build(self):
         c = self.config
+        self.check_cancelled()
         c.validate()
+        self.report_progress(1)
         for module in ("PyInstaller", "cryptography"):
             if importlib.util.find_spec(module) is None:
                 raise ValueError(f"Missing {module}. Install requirements-installer.txt in the Python environment running EXE Builder.")
@@ -69,8 +99,11 @@ class BuildThread(QThread):
             manifest = c.manifest()
             self.stage.emit("Packaging application files...")
             hashes = {}
+            files = c.collect_files()
+            total_bytes = sum(source.stat().st_size for source, _ in files)
+            packaged_bytes = 0
             with zipfile.ZipFile(work / "files.zip", "w", zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
-                for source, destination in c.collect_files():
+                for source, destination in files:
                     self.check_cancelled()
                     self.log.emit(f"Packaging {destination}")
                     digest = hashlib.sha256()
@@ -79,8 +112,12 @@ class BuildThread(QThread):
                             self.check_cancelled()
                             digest.update(chunk)
                             outgoing.write(chunk)
+                            packaged_bytes += len(chunk)
+                            self.report_progress(1 + 14 * packaged_bytes / max(1, total_bytes))
                     hashes[destination] = digest.hexdigest()
             self.check_cancelled()
+            self.report_progress(15)
+            self.stage.emit("Preparing application payload...")
             data, security = encode_payload((work / "files.zip").read_bytes(), c.password, c.encrypt)
             (bundle / "payload.bin").write_bytes(data)
             manifest["security"] = security
@@ -93,7 +130,9 @@ class BuildThread(QThread):
                     manifest["documents"][kind] = filename
             (bundle / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
             shutil.copyfile(ROOT / "install_worker.ps1", bundle / "install_worker.ps1")
+            self.report_progress(20)
             if c.uninstaller["enabled"]:
+                self._compiler_range = (20, 55)
                 self.stage.emit("Building graphical uninstaller...")
                 identity = work / "uninstall_identity.json"
                 identity.write_text(json.dumps({"app_id": c.app_id}), encoding="utf-8")
@@ -110,6 +149,8 @@ class BuildThread(QThread):
                 uninstaller = bundle / "Uninstall.exe"
                 if not uninstaller.is_file() or uninstaller.read_bytes()[:2] != b"MZ":
                     raise RuntimeError("The uninstaller build did not produce a Windows EXE.")
+                self.report_progress(55)
+            self._compiler_range = (55 if c.uninstaller["enabled"] else 20, 95)
             self.stage.emit("Building standalone setup EXE (this can take a few minutes)...")
             command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
                        "--windowed", "--noupx", "--name", "Setup", "--distpath", str(work / "dist"),
@@ -137,19 +178,27 @@ class BuildThread(QThread):
             generated = work / "dist" / "Setup.exe"
             if not generated.is_file() or generated.read_bytes()[:2] != b"MZ":
                 raise RuntimeError("The build did not produce a valid Windows EXE.")
+            self.report_progress(95)
             self.stage.emit("Saving setup EXE...")
             c.output.parent.mkdir(parents=True, exist_ok=True)
             staging = None
             try:
                 with tempfile.NamedTemporaryFile(dir=c.output.parent, prefix=".setup-", suffix=".tmp", delete=False) as target:
                     staging = Path(target.name)
+                    total_bytes = generated.stat().st_size
+                    saved_bytes = 0
                     with generated.open("rb") as source:
-                        shutil.copyfileobj(source, target)
+                        while chunk := source.read(1024 * 1024):
+                            self.check_cancelled()
+                            target.write(chunk)
+                            saved_bytes += len(chunk)
+                            self.report_progress(95 + 4 * saved_bytes / max(1, total_bytes))
                 self.check_cancelled()
                 os.replace(staging, c.output)
             finally:
                 if staging:
                     staging.unlink(missing_ok=True)
+            self.report_progress(100)
             return c.output
 
     def run_compiler(self, command, work, log_file):
@@ -170,8 +219,10 @@ class BuildThread(QThread):
                     output = reader.read()
                     if output.strip():
                         self.log.emit(output.rstrip())
+                        self.report_compiler_output(output)
                     position = reader.tell()
         self.log.emit(log_file.read_text(encoding="utf-8", errors="replace")[-6000:])
         if process.returncode:
             raise RuntimeError("The EXE build failed. See Build Details for the compiler output.")
         self.check_cancelled()
+        self.report_progress(self._compiler_range[1])
