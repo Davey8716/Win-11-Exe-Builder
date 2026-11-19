@@ -1,0 +1,317 @@
+from pathlib import Path
+import os
+
+from PySide6.QtCore import Signal, Qt
+from PySide6.QtWidgets import (
+    QCheckBox, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QPlainTextEdit,
+    QProgressBar, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+)
+
+from .build_setup import BuildThread
+from .setup_config import SetupConfig
+from .setup_presets import capture_settings
+
+
+def style_white_dialog(dialog):
+    from exe_builder.ui.styles import CONFIRMATION_MESSAGE_BOX_STYLE
+    dialog.setStyleSheet(CONFIRMATION_MESSAGE_BOX_STYLE)
+
+
+def prompt_setup_name(parent, text):
+    dialog = QInputDialog(parent)
+    dialog.setWindowTitle("Save Setup")
+    dialog.setLabelText("Saved setup name:")
+    dialog.setTextValue(text)
+    style_white_dialog(dialog)
+    accepted = bool(dialog.exec())
+    name = dialog.textValue()
+    dialog.deleteLater()
+    return name, accepted
+
+
+def confirm_replace_saved_setup(parent, name):
+    dialog = QMessageBox(parent)
+    dialog.setOption(QMessageBox.Option.DontUseNativeDialog, True)
+    dialog.setWindowTitle("Replace saved setup?")
+    dialog.setTextFormat(Qt.TextFormat.PlainText)
+    dialog.setText(f"Replace the saved setup '{name}'?")
+    dialog.setIcon(QMessageBox.Icon.Question)
+    dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+    dialog.setDefaultButton(QMessageBox.StandardButton.No)
+    style_white_dialog(dialog)
+    result = dialog.exec()
+    dialog.deleteLater()
+    return result == QMessageBox.StandardButton.Yes
+
+
+class FinishSetupPage(QWidget):
+    busy_changed = Signal(bool)
+    completed = Signal()
+
+    def __init__(self, window):
+        super().__init__()
+        self.window = window
+        self.worker = None
+        self.output = None
+        self.outcome = None
+        self.setObjectName("finishSetupPage")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(36, 24, 36, 16)
+        layout.setSpacing(12)
+        heading = QLabel("Finish Setup")
+        layout.addWidget(heading)
+        intro = QLabel("Build a setup EXE here, then share it or run it to install your application.")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        self.summary = QLabel()
+        self.summary.setTextFormat(Qt.TextFormat.PlainText)
+        self.summary.setWordWrap(True)
+        self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.summary.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.summary.setMargin(10)
+        self.summary_scroll = QScrollArea()
+        self.summary_scroll.setWidgetResizable(True)
+        self.summary_scroll.setWidget(self.summary)
+        layout.addWidget(self.summary_scroll, 1)
+        self.status = QLabel("Ready to build.")
+        self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.status)
+        self.progress = QProgressBar()
+        self.progress.setTextVisible(False)
+        self.progress.setValue(0)
+        layout.addWidget(self.progress)
+        buttons = QHBoxLayout()
+        self.save_button = QPushButton("Save Setup")
+        self.save_button.clicked.connect(self.save_setup)
+        self.build_button = QPushButton("Build Setup")
+        self.build_button.clicked.connect(self.build)
+        self.run_button = QPushButton("Run Setup")
+        self.run_button.clicked.connect(self.run_setup)
+        self.folder_button = QPushButton("Open Folder")
+        self.folder_button.clicked.connect(self.open_folder)
+        for button in (self.save_button, self.build_button, self.run_button, self.folder_button):
+            buttons.addWidget(button)
+        layout.addLayout(buttons)
+        self.save_status = QLabel()
+        self.save_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.save_status.setWordWrap(True)
+        self.save_status.setVisible(False)
+        layout.addWidget(self.save_status)
+        self.details_toggle = QCheckBox("Show build details")
+        layout.addWidget(self.details_toggle)
+        self.details = QPlainTextEdit()
+        self.details.setReadOnly(True)
+        self.details.setMaximumBlockCount(2000)
+        self.details.setVisible(False)
+        self.details_toggle.toggled.connect(self.show_build_details)
+        layout.addWidget(self.details, 1)
+        self.update_actions()
+
+    def show_build_details(self, visible):
+        self.summary_scroll.setVisible(not visible)
+        self.details.setVisible(visible)
+
+    @property
+    def busy(self):
+        return self.worker is not None and self.worker.isRunning()
+
+    def prepare(self):
+        try:
+            config = SetupConfig.from_window(self.window)
+            self.summary.setText(self.summary_text(config))
+        except Exception as error:
+            self.summary.setText(str(error))
+        self.summary_scroll.verticalScrollBar().setValue(0)
+        if self.outcome is None:
+            self.status.setText("Ready to build. Click Build Setup to create your installer.")
+            self.progress.setRange(0, 1)
+            self.progress.setValue(0)
+        self.build_button.setText("Build Again" if self.output else "Build Setup")
+        self.update_actions()
+
+    def summary_text(self, config):
+        def value(text):
+            return text or "Not specified"
+
+        def yes_no(checked):
+            return "Yes" if checked else "No"
+
+        shortcuts = config.shortcuts
+        inactive = " (inactive without a Start Menu folder)" if shortcuts["no_folder"] else ""
+        sections = [
+            ("Application Information", [
+                f"Name: {value(config.name)}",
+                f"Version: {value(config.version)}",
+                f"Publisher: {value(config.publisher)}",
+                f"Website: {value(config.website)}",
+            ]),
+            ("Application Folder", [
+                f"Install location: {self.window.folder_page.location_input.currentText()}",
+                f"Custom location: {value(config.custom_location)}"
+                + (" (inactive)" if config.location != 2 else ""),
+                f"Application folder name: {value(config.folder)}",
+                self.window.folder_page.preview.text(),
+                f"Allow installation folder changes: {yes_no(config.allow_folder_change)}",
+            ]),
+            ("Application Files", [
+                f"Main executable: {value(config.executable)}",
+                f"Allow launch after installation: {yes_no(config.launch)}",
+                "Other application files and folders:",
+                *([f"  {kind.capitalize()}: {path}" for kind, path in config.files]
+                  or ["  None selected"]),
+            ]),
+            ("Application Shortcuts", [
+                f"Start Menu shortcut without a folder: {yes_no(shortcuts['no_folder'])}",
+                f"Start Menu folder name: {value(shortcuts['folder'])}{inactive}",
+                f"Allow Start Menu folder name changes: {yes_no(shortcuts['change'])}{inactive}",
+                f"Allow skipping Start Menu folder creation: {yes_no(shortcuts['skip'])}{inactive}",
+                f"Website shortcut: {yes_no(shortcuts['website'])}{inactive}",
+                f"Allow desktop shortcut: {yes_no(shortcuts['desktop'])}",
+            ]),
+            ("Application Uninstaller", [
+                f"Create uninstaller: {yes_no(config.uninstaller['enabled'])}",
+                f"Show in Windows Installed apps: {yes_no(config.uninstaller['enabled'] and config.uninstaller['register'])}",
+                f"Start Menu uninstall shortcut: {yes_no(config.uninstaller['enabled'] and config.uninstaller['shortcut'])}{inactive}",
+                "Files added or changed by the user will be kept.",
+            ]),
+            ("Application Documentation", [
+                f"License file: {value(config.documents['license'])}",
+                f"Information before installation: {value(config.documents['before'])}",
+                f"Information after installation: {value(config.documents['after'])}",
+            ]),
+            ("Setup Install Mode", [
+                "Default install mode: " + ("Administrative (all users)" if config.mode == "admin"
+                                           else "Non-administrative (current user only)"),
+                f"Allow command line mode override: {yes_no(config.override_mode)}",
+                f"Ask for install mode at startup: {yes_no(config.ask_mode)}",
+            ]),
+            ("Compiler Settings", [
+                f"Output folder: {config.output.parent}"
+                + (" (default)" if not config.output_folder else ""),
+                f"Setup filename: {config.filename}.exe",
+                f"Setup EXE: {config.output}",
+                f"Setup icon: {config.icon or 'Default setup icon'}",
+                "Setup password: " + ("Set (hidden)" if config.password else
+                                      "Re-entry required" if self.window.compiler_page.needs_password()
+                                      else "Not set"),
+                "Encrypt packaged files: " + (
+                    "Yes (after password re-entry)" if self.window.compiler_page.needs_password()
+                    and self.window.compiler_page.encrypt_files.isChecked() else yes_no(config.encrypt)),
+            ]),
+        ]
+        return "\n\n".join(title + "\n" + "\n".join(rows) for title, rows in sections)
+
+    def update_actions(self):
+        valid = self.output is not None and Path(self.output).is_file()
+        self.run_button.setEnabled(valid and not self.busy)
+        self.folder_button.setEnabled(valid and not self.busy)
+        ready = not self.busy and not self.window.build_error()
+        self.build_button.setEnabled(ready)
+        from exe_builder.ui.styles import Colors, filled_button, build_disabled_button
+        self.build_button.setStyleSheet(filled_button(Colors.SUCCESS) if ready else build_disabled_button())
+        self.save_button.setEnabled(not self.busy)
+
+    def save_setup(self):
+        if self.busy:
+            return
+        name, accepted = prompt_setup_name(
+            self, self.window.active_preset_name or self.window.info_page.name_input.text().strip())
+        if not accepted:
+            return
+        try:
+            presets, _ = self.window.preset_store.list_presets()
+            existing = next((item for item in presets if item["name"].casefold() == name.strip().casefold()), None)
+            if existing and not confirm_replace_saved_setup(self, existing["name"]):
+                return
+            saved = self.window.preset_store.save(
+                name, capture_settings(self.window), existing["id"] if existing else None)
+            self.window.active_preset_id = saved["id"]
+            self.window.active_preset_name = saved["name"]
+            self.window.refresh_presets(saved["id"])
+            self.save_status.setText(f"Saved setup: {saved['name']}")
+        except (OSError, ValueError) as error:
+            self.save_status.setText(f"Could not save setup: {error}")
+        self.save_status.setVisible(True)
+
+    def build(self):
+        if self.busy:
+            return
+        try:
+            error = self.window.build_error()
+            if error:
+                raise ValueError(error)
+            if self.window.compiler_page.needs_password():
+                raise ValueError("Re-enter the saved setup's password on Compiler Settings, or remove its password requirement.")
+            config = SetupConfig.from_window(self.window)
+            config.validate()
+            if config.output.exists() and QMessageBox.question(
+                self, "Replace setup EXE?", f"Replace the existing setup EXE?\n{config.output}",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+        except Exception as error:
+            self.status.setText(str(error))
+            return
+        self.outcome = None
+        self.status.setStyleSheet("color: white;")
+        self.details.clear()
+        self.details_toggle.setChecked(True)
+        self.progress.setRange(0, 0)
+        self.worker = BuildThread(config, self)
+        self.worker.stage.connect(self.status.setText)
+        self.worker.log.connect(lambda text: self.details.appendPlainText(text) if text else None)
+        self.worker.succeeded.connect(self.on_success)
+        self.worker.failed.connect(self.on_failure)
+        self.worker.cancelled.connect(self.on_cancelled)
+        self.worker.finished.connect(self.on_stopped)
+        self.worker.start()
+        self.busy_changed.emit(True)
+        self.update_actions()
+
+    def on_success(self, output):
+        self.output = output
+        self.outcome = "success"
+        from exe_builder.ui.styles import Colors, qcolor_name
+        self.status.setStyleSheet(f"color: {qcolor_name(Colors.SUCCESS)};")
+        self.status.setText("Your setup EXE is ready. Run Setup to install this application, or Open Folder to share the EXE.")
+        self.completed.emit()
+
+    def on_failure(self, message):
+        self.outcome = "failure"
+        from exe_builder.ui.styles import Colors, qcolor_name
+        self.status.setStyleSheet(f"color: {qcolor_name(Colors.ERROR)};")
+        self.status.setText("Build failed: " + message)
+        self.details_toggle.setChecked(True)
+
+    def on_cancelled(self):
+        self.outcome = "cancelled"
+        self.status.setText("Build cancelled. Your settings are preserved.")
+
+    def on_stopped(self):
+        self.progress.setRange(0, 1)
+        self.progress.setValue(1 if self.outcome == "success" else 0)
+        self.build_button.setText("Build Again" if self.output else "Retry Build")
+        self.busy_changed.emit(False)
+        self.update_actions()
+
+    def cancel_build(self):
+        if self.busy:
+            self.status.setText("Cancelling build and cleaning temporary files...")
+            self.worker.cancel()
+
+    def run_setup(self):
+        if self.output and Path(self.output).is_file():
+            try:
+                os.startfile(str(self.output))
+            except OSError as error:
+                self.status.setText(f"Could not run setup: {error}")
+
+    def open_folder(self):
+        if self.output:
+            try:
+                os.startfile(str(Path(self.output).parent))
+            except OSError as error:
+                self.status.setText(f"Could not open folder: {error}")
