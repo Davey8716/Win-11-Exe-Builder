@@ -74,9 +74,9 @@ class InstallerPanel(QWidget):
         side.setContentsMargins(10, 8, 10, 8)
         side.setSpacing(4)
         self.mode_selector = QWidget()
-        selector = QHBoxLayout(self.mode_selector)
+        selector = QVBoxLayout(self.mode_selector)
         selector.setContentsMargins(0, 0, 0, 0)
-        selector.setSpacing(2)
+        selector.setSpacing(4)
         self.mode_buttons = []
         for mode, text in (("python", "Python"), ("dotnet", "C# .NET")):
             button = QPushButton(text)
