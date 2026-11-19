@@ -1,15 +1,14 @@
 """Snapshot validation without widget access or filesystem work on the UI thread."""
 from dataclasses import dataclass, field
-import importlib.util
 from pathlib import Path, PureWindowsPath
 from queue import Queue
-import sys
 import threading
 import time
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from .setup_config import SetupConfig, windows_name
+from .build_environment import probe_python, validate_resources
 
 
 PENDING = "Checking installer settings..."
@@ -40,6 +39,7 @@ class ValidationResult:
     output_exists: bool = False
     duration_ms: float = 0
     output_path: str = ""
+    python_version: str = ""
 
 
 def validate_snapshot(config, needs_password, artifact, check_cancelled):
@@ -77,19 +77,20 @@ def validate_snapshot(config, needs_password, artifact, check_cancelled):
         build_error = ""
     except (ValueError, OSError) as error:
         build_error = str(error)
+    python_version = ""
     if not build_error:
-        if getattr(sys, "frozen", False):
-            build_error = "Installer builds require running EXE Builder from Python source."
-        else:
-            missing = [name for name in ("PyInstaller", "cryptography") if importlib.util.find_spec(name) is None]
-            if missing:
-                build_error = "Install " + ", ".join(missing) + " in the Python environment running EXE Builder."
+        try:
+            validate_resources()
+            python_version = probe_python(config.build_python)
+        except ValueError as error:
+            build_error = str(error)
     check_cancelled()
     output = config.output
     result = ValidationResult(config, errors, build_error,
                               bool(artifact and Path(artifact).is_file()), output.exists())
     result.duration_ms = (time.perf_counter() - started) * 1000
     result.output_path = str(output)
+    result.python_version = python_version
     return result
 
 

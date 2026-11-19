@@ -31,15 +31,20 @@ Select the application EXE manually and include its required supporting files an
 folders. For a PyInstaller folder build, include its `_internal` folder. Installer
 Builder does not automatically select output from the Python or C# modes.
 
-Install dependencies in the Python environment used to launch this app:
+Install dependencies using the Python interpreter selected in Python EXE Builder:
 
 ```powershell
-python -m pip install -r requirements-installer.txt
+& "C:\path\to\selected\python.exe" -m pip install -r requirements-installer.txt
 ```
 
-Installer builds use that interpreter, independently of the Python build mode's
-selected interpreter. Building installers from a frozen copy of this builder is
-not supported. Generated setup EXEs are standalone; recipients do not need Python,
+Replace the example path with the selected interpreter's full path.
+
+Installer builds use that selected interpreter (Python 3.11 or newer), including
+when running the packaged builder EXE. Compiler Settings shows its path and version.
+The builder checks PySide6, PyInstaller, and cryptography in that interpreter;
+the terminal's default Python is not used as a fallback. Rebuild older builder EXEs
+to include this support and the required installer runtime resources.
+Generated setup EXEs are standalone; recipients do not need Python,
 PyInstaller, or Inno Setup. Builds are unsigned.
 
 The installer supports documents, shortcuts, current-user and all-users installation,

@@ -189,6 +189,8 @@ class FinishSetupPage(QWidget):
                 f"Ask for install mode at startup: {yes_no(config.ask_mode)}",
             ]),
             ("Compiler Settings", [
+                f"Build Python: {config.build_python or 'Not selected'}",
+                f"Python version: {self.window.python_version or 'Not checked'}",
                 f"Output folder: {output_folder}"
                 + (" (default)" if not config.output_folder else ""),
                 f"Setup filename: {config.filename}.exe",
