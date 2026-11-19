@@ -10,7 +10,7 @@ import sys
 import uuid
 import winreg
 
-from PySide6.QtCore import QThread, Qt, Signal
+from PySide6.QtCore import QThread, QTimer, Qt, Signal
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
 if __package__:
@@ -283,7 +283,8 @@ class UninstallerWindow(QWidget):
             shell.ShellExecuteW.restype = ctypes.c_void_p
             shell.ShellExecuteW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p,
                                            ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_int]
-            result = shell.ShellExecuteW(None, "runas", str(self.record_path.parent / "Uninstall.exe"), None, None, 1) or 0
+            result = shell.ShellExecuteW(None, "runas", str(self.record_path.parent / "Uninstall.exe"),
+                                        "--confirmed-uninstall", None, 1) or 0
             if result <= 32:
                 self.message.setText("Administrator permission was declined or the uninstaller could not start. Click Uninstall to retry.")
             else:
@@ -372,6 +373,10 @@ def main():
     try:
         window = UninstallerWindow(locate_record())
         window.show()
+        if ("--confirmed-uninstall" in sys.argv[1:]
+                and window.record["mode"] == "admin"
+                and ctypes.windll.shell32.IsUserAnAdmin()):
+            QTimer.singleShot(0, window.start)
     except Exception as error:
         QMessageBox.critical(None, "Uninstall could not start", str(error))
         return 1

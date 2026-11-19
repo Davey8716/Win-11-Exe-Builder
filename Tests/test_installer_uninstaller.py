@@ -224,10 +224,13 @@ class UninstallerTests(unittest.TestCase):
         self.assertTrue(window.action.isEnabled())
         self.assertIn("Example error", window.message.text())
         with patch.object(runtime, "QApplication", return_value=APP), \
+                patch.object(runtime.sys, "argv", ["Uninstall.exe", "--confirmed-uninstall"]), \
                 patch.object(runtime, "locate_record", side_effect=ValueError("missing record")), \
+                patch.object(runtime.QTimer, "singleShot") as schedule, \
                 patch.object(runtime.QMessageBox, "critical") as critical:
             self.assertEqual(runtime.main(), 1)
             critical.assert_called_once()
+            schedule.assert_not_called()
             self.assertEqual(APP.palette().color(QPalette.ColorRole.Window).name(), "#282832")
 
     def test_declined_elevation_leaves_files_and_window_retryable(self):
@@ -243,7 +246,58 @@ class UninstallerTests(unittest.TestCase):
         self.assertIn("permission was declined", window.message.text())
         self.assertIsNone(window.task)
         self.assertEqual(shell.ShellExecuteW.call_args.args[2], str(self.root / "Uninstall.exe"))
+        self.assertEqual(shell.ShellExecuteW.call_args.args[3], "--confirmed-uninstall")
         self.assertTrue((self.destination / "app.exe").exists())
+
+    def test_accepted_elevation_passes_confirmation_to_helper(self):
+        record = dict(self.record, mode="admin")
+        with patch("exe_builder.installer.uninstaller_runtime.read_record", return_value=record):
+            window = UninstallerWindow(self.root / "install.json")
+        self.addCleanup(window.close)
+        shell = MagicMock()
+        shell.IsUserAnAdmin.return_value = False
+        shell.ShellExecuteW.return_value = 33
+        with patch("exe_builder.installer.uninstaller_runtime.ctypes.windll.shell32", shell), \
+                patch.object(window, "close") as close:
+            window.start()
+        self.assertEqual(shell.ShellExecuteW.call_args.args[3], "--confirmed-uninstall")
+        close.assert_called_once()
+        self.assertIsNone(window.task)
+        self.assertTrue((self.destination / "app.exe").exists())
+
+    def test_only_confirmed_elevated_admin_launch_starts_automatically(self):
+        from exe_builder.installer import uninstaller_runtime as runtime
+
+        cases = [
+            ("admin", True, ["Uninstall.exe", "--confirmed-uninstall"], True),
+            ("admin", True, ["Uninstall.exe"], False),
+            ("admin", False, ["Uninstall.exe", "--confirmed-uninstall"], False),
+            ("lowest", True, ["Uninstall.exe", "--confirmed-uninstall"], False),
+            ("lowest", False, ["Uninstall.exe"], False),
+        ]
+        for mode, elevated, argv, automatic in cases:
+            with self.subTest(mode=mode, elevated=elevated, argv=argv):
+                with patch.object(runtime, "read_record", return_value=dict(self.record, mode=mode)):
+                    window = UninstallerWindow(self.root / "install.json")
+                self.addCleanup(window.close)
+                application = MagicMock()
+
+                def run_events():
+                    APP.processEvents()
+                    APP.processEvents()
+                    return 0
+
+                application.exec.side_effect = run_events
+                with patch.object(runtime, "QApplication", return_value=application), \
+                        patch.object(runtime, "configure_installer_theme"), \
+                        patch.object(runtime, "locate_record", return_value=window.record_path), \
+                        patch.object(runtime, "UninstallerWindow", return_value=window), \
+                        patch.object(runtime.sys, "argv", argv), \
+                        patch.object(runtime.ctypes.windll.shell32, "IsUserAnAdmin", return_value=elevated), \
+                        patch.object(window, "start") as start:
+                    self.assertEqual(runtime.main(), 0)
+                    self.assertEqual(start.call_count, int(automatic))
+                window.close()
 
     def test_completion_starts_cleanup_and_close_finishes_it(self):
         metadata = self.root / "completed"
