@@ -4,7 +4,6 @@ from pathlib import PureWindowsPath
 import sys
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QPushButton, QRadioButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
@@ -292,7 +291,7 @@ class InstallerPanel(QWidget):
                 f"QFrame#installerSection{i} {{ border: 2px solid {qcolor_name(color)}; border-radius: 6px; }}")
             self.statuses[i].setText(error if available and error else f"{name} ready" if available else "Complete the earlier tabs to continue.")
             self.statuses[i].setStyleSheet(f"color: {qcolor_name(color) if available else '#aaaaaa'};")
-            self.nav.item(i).setForeground(QColor(qcolor_name(color)) if available else QColor("#71808c"))
+            self.nav.item(i).setForeground(Colors.WHITE)
             self.nav.item(i).setFlags(self.nav.item(i).flags() | Qt.ItemIsEnabled if available and not busy
                                       else self.nav.item(i).flags() & ~Qt.ItemIsEnabled)
             if i < 9:
