@@ -1,0 +1,168 @@
+"""Snapshot validation without widget access or filesystem work on the UI thread."""
+from dataclasses import dataclass, field
+import importlib.util
+from pathlib import Path, PureWindowsPath
+from queue import Queue
+import sys
+import threading
+import time
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from .setup_config import SetupConfig, windows_name
+
+
+PENDING = "Checking installer settings..."
+
+
+class ValidationCancelled(Exception):
+    pass
+
+
+def compiler_error(config, needs_password):
+    if needs_password:
+        return "Re-enter the saved setup's password, or remove its password requirement."
+    if config.output_folder and not Path(config.output_folder).is_dir():
+        return "Choose an existing output folder, or leave it empty for the default."
+    if not windows_name(config.filename) or config.filename.lower().endswith(".exe"):
+        return "Enter a valid Windows filename without a folder path or the .exe extension."
+    if config.icon and (not Path(config.icon).is_file() or Path(config.icon).suffix.lower() != ".ico"):
+        return "Choose an existing .ico file, or leave it empty for the default icon."
+    return ""
+
+
+@dataclass
+class ValidationResult:
+    config: SetupConfig = field(repr=False)
+    errors: list
+    build_error: str
+    artifact_exists: bool = False
+    output_exists: bool = False
+    duration_ms: float = 0
+    output_path: str = ""
+
+
+def validate_snapshot(config, needs_password, artifact, check_cancelled):
+    started = time.perf_counter()
+    errors = [""] * 9
+    if not config.name or not config.version:
+        errors[1] = "Enter the application name and version."
+    if not windows_name(config.folder):
+        errors[2] = "Enter a valid application folder name."
+    elif config.location == 2 and not PureWindowsPath(config.custom_location).is_absolute():
+        errors[2] = "Enter an absolute custom installation location."
+    check_cancelled()
+    try:
+        if Path(config.executable).suffix.lower() != ".exe" or not Path(config.executable).is_file():
+            raise ValueError("Select an existing application EXE.")
+        config.collect_files(check_cancelled=check_cancelled)
+    except (ValueError, OSError) as error:
+        errors[3] = str(error)
+    if not config.shortcuts["no_folder"]:
+        if not windows_name(config.shortcuts["folder"]):
+            errors[4] = "Enter a valid Start Menu folder name."
+        elif config.shortcuts["website"] and not config.website.lower().startswith(("http://", "https://")):
+            errors[4] = "Enter an http:// or https:// application website for the shortcut."
+    if any(path and (not Path(path).is_file() or Path(path).suffix.lower() not in (".txt", ".rtf"))
+           for path in config.documents.values()):
+        errors[6] = "Choose existing .txt or .rtf documents, or clear the optional paths."
+    errors[8] = compiler_error(config, needs_password)
+    check_cancelled()
+    try:
+        if needs_password:
+            raise ValueError("Re-enter the saved setup password on Compiler Settings, or remove its requirement.")
+        config.validate(collect=False)
+        if errors[3]:
+            raise ValueError(errors[3])
+        build_error = ""
+    except (ValueError, OSError) as error:
+        build_error = str(error)
+    if not build_error:
+        if getattr(sys, "frozen", False):
+            build_error = "Installer builds require running EXE Builder from Python source."
+        else:
+            missing = [name for name in ("PyInstaller", "cryptography") if importlib.util.find_spec(name) is None]
+            if missing:
+                build_error = "Install " + ", ".join(missing) + " in the Python environment running EXE Builder."
+    check_cancelled()
+    output = config.output
+    result = ValidationResult(config, errors, build_error,
+                              bool(artifact and Path(artifact).is_file()), output.exists())
+    result.duration_ms = (time.perf_counter() - started) * 1000
+    result.output_path = str(output)
+    return result
+
+
+def _run(request, results, cancelled, shutdown):
+    revision, config, password, artifact, purpose = request
+
+    def check():
+        if cancelled.is_set() or shutdown.is_set():
+            raise ValidationCancelled()
+
+    try:
+        result = validate_snapshot(config, password, artifact, check)
+        check()
+    except ValidationCancelled:
+        result = None
+    except Exception:
+        # Never include exception representations that might expose snapshot values.
+        message = "Could not validate installer settings. Check the selected paths and try again."
+        result = ValidationResult(config, [""] + [message] * 8, message)
+    results.put((revision, purpose, result))
+
+
+class ValidationCoordinator(QObject):
+    completed = Signal(object, object)
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._revision = 0
+        self._thread = None
+        self._pending = None
+        self._cancelled = threading.Event()
+        self._shutdown = threading.Event()
+        self._results = Queue()
+        self.timer = QTimer(self)
+        self.timer.setInterval(20)
+        self.timer.timeout.connect(self._poll)
+        shutdown = self._shutdown
+        self.destroyed.connect(lambda *_: shutdown.set())
+
+    def invalidate(self):
+        self._revision += 1
+        self._cancelled.set()
+        self._pending = None
+
+    def request(self, config, password, artifact, purpose=None):
+        self.invalidate()
+        if self._shutdown.is_set():
+            return
+        self._pending = (self._revision, config, password, artifact, purpose)
+        self.timer.start()
+        self._poll()
+
+    def _poll(self):
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._thread = None
+        while not self._results.empty():
+            revision, purpose, result = self._results.get_nowait()
+            if revision == self._revision and result is not None and not self._shutdown.is_set():
+                self.completed.emit(purpose, result)
+        if self._pending is not None and not self._shutdown.is_set():
+            request, self._pending = self._pending, None
+            self._cancelled = threading.Event()
+            # The worker owns only plain snapshots, Events and a Queue. Closing the
+            # UI never destroys a QThread or waits for a blocked network filesystem.
+            self._thread = threading.Thread(target=_run,
+                args=(request, self._results, self._cancelled, self._shutdown),
+                name="Installer validation", daemon=True)
+            self._thread.start()
+        elif self._thread is None:
+            self.timer.stop()
+
+    def stop(self):
+        self.invalidate()
+        self._shutdown.set()
+        self.timer.stop()

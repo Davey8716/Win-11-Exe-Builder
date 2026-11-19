@@ -3598,6 +3598,17 @@ class EXEBuilderApp(QWidget):
             title.move((container.width() - title.width()) // 2, 0)
 
     def set_build_mode(self, mode, save=True):
+        panel = getattr(self, "installer_panel", None)
+        diagnostics = getattr(panel, "diagnostics", None)
+        if diagnostics is None:
+            return self._set_build_mode(mode, save)
+        token = diagnostics.begin_mode(mode)
+        try:
+            return self._set_build_mode(mode, save)
+        finally:
+            diagnostics.end_mode(token)
+
+    def _set_build_mode(self, mode, save=True):
         if mode not in {"python", "dotnet", "installer"} or getattr(self, "building", False):
             return
         self.build_mode = mode
@@ -3617,7 +3628,7 @@ class EXEBuilderApp(QWidget):
             QTimer.singleShot(0, self._sync_dotnet_center_divider_height)
             self.dotnet_publish_controller.refresh_ui()
         else:
-            self.installer_panel.refresh()
+            QTimer.singleShot(0, self.installer_panel, self.installer_panel.refresh)
         if save and not getattr(self, "_loading_state", False):
             self.state_ctrl.save_preferences()
 
@@ -4029,6 +4040,9 @@ class EXEBuilderApp(QWidget):
 
         self._is_closing = True
         self._stop_output_folder_monitor()
+        if installer is not None:
+            installer.refresh_timer.stop()
+            installer.validation.stop()
         self.ui_handlers.shutdown()
         self.build_controller.shutdown()
         self.environment_sync_controller.shutdown()

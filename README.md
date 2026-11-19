@@ -383,3 +383,29 @@ The log is created alongside the generated build output as a sibling of:
 * the final bundled app folder
 
 Debug logs are used for diagnostics and troubleshooting. Changing this behavior incorrectly may interfere with diagnostics or cause unexpected behavior.
+
+### Installer tab freeze diagnostics
+
+Installer readiness checks run in the background. You can switch builder modes
+and revisit unlocked installer sections while checks run. Continue and Build
+remain disabled until current settings have been checked; Build performs a fresh
+check before compilation starts. Editing settings discards outdated results.
+
+In VS Code, select **Diagnose Installer Tab Switching** and launch with F5.
+Reproduce the slow sidebar switches, then close the app. Repeat with Ctrl+F5
+to compare the same configuration without debugging. Close the previous app
+before each launch.
+
+Each diagnostic session writes a separate JSONL file under
+`.cache/ui-diagnostics/`; the terminal prints its full path. Reports include
+the Python executable/version, debugger presence, section indexes, mode-switch
+and sidebar-handler timings, validation durations, event-loop timings, and thread
+stack locations for UI stalls over 500 ms.
+They omit form values, passwords, source text, and local variables. Paths in
+stack locations can include your Windows username.
+
+Diagnostics are disabled by default. Outside VS Code, enable them by setting
+`EXE_BUILDER_UI_DIAGNOSTICS=1` before starting the app. Use the normal launch
+configuration, or unset that variable, to return to normal operation. A debugger
+that suspends all threads can also pause the watchdog; compare both sessions
+before attributing a stall to the application.

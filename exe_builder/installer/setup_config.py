@@ -62,7 +62,7 @@ class SetupConfig:
     def app_id(self):
         return str(uuid.uuid5(uuid.NAMESPACE_URL, self.publisher.strip().casefold() + "/" + self.name.strip().casefold()))
 
-    def validate(self):
+    def validate(self, *, collect=True, check_cancelled=None):
         if not self.name.strip() or not self.version.strip():
             raise ValueError("Application name and version are required.")
         if not windows_name(self.folder):
@@ -91,12 +91,15 @@ class SetupConfig:
             type(self.uninstaller.get(key)) is not bool for key in ("enabled", "register", "shortcut")
         ):
             raise ValueError("Invalid Application Uninstaller settings.")
-        self.collect_files()
+        if collect:
+            self.collect_files(check_cancelled=check_cancelled)
 
-    def collect_files(self):
+    def collect_files(self, *, check_cancelled=None):
+        check_cancelled = check_cancelled or (lambda: None)
         result = {}
 
         def add(source, destination):
+            check_cancelled()
             source = Path(source).absolute()
             if source.is_symlink() or getattr(source.stat(), "st_file_attributes", 0) & 0x400:
                 raise ValueError(f"Links and junctions cannot be packaged: {source}")
@@ -114,11 +117,18 @@ class SetupConfig:
 
         add(self.executable, Path(self.executable).name)
         for kind, source in self.files:
+            check_cancelled()
             source = Path(source)
             if kind == "folder":
                 if not source.is_dir() or source.is_symlink() or getattr(source.stat(), "st_file_attributes", 0) & 0x400:
                     raise ValueError(f"Choose an existing folder without links: {source}")
-                for child in sorted(source.rglob("*")):
+                def children():
+                    for child in source.rglob("*"):
+                        check_cancelled()
+                        yield child
+
+                for child in sorted(children()):
+                    check_cancelled()
                     if child.is_symlink() or getattr(child.stat(), "st_file_attributes", 0) & 0x400:
                         raise ValueError(f"Links and junctions cannot be packaged: {child}")
                     if child.is_file():
@@ -132,8 +142,11 @@ class SetupConfig:
             for parent in PureWindowsPath(destination).parents:
                 if parent.as_posix().casefold() in keys:
                     raise ValueError(f"A file and folder have the same installation path: {destination}")
-        if any(source.resolve() == self.output for source, _ in result.values()):
-            raise ValueError("The setup output would replace a packaged application file.")
+        output = self.output
+        for source, _ in result.values():
+            check_cancelled()
+            if source.resolve() == output:
+                raise ValueError("The setup output would replace a packaged application file.")
         return list(result.values())
 
     def manifest(self):

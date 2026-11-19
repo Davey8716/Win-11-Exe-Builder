@@ -1,7 +1,4 @@
 """Guided installer workflow embedded in the EXE Builder window."""
-import importlib.util
-from pathlib import PureWindowsPath
-import sys
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
@@ -19,7 +16,8 @@ from .application_documentation import ApplicationDocumentationPage
 from .setup_install_mode import SetupInstallModePage
 from .compiler_settings import CompilerSettingsPage
 from .finish_setup import FinishSetupPage
-from .setup_config import SetupConfig, windows_name
+from .setup_config import SetupConfig
+from .validation import PENDING, ValidationCoordinator
 from .setup_presets import PresetStore, capture_settings, restore_settings
 from exe_builder.ui.styles import (
     Colors, qcolor_name, build_mode_button_font, CHECKBOX_CHECK_BLACK_ICON,
@@ -36,7 +34,11 @@ class InstallerPanel(QWidget):
         self.active_preset_name = ""
         self._restoring = False
         self._reachable = 0
-        self._errors = []
+        self._errors = [""] * 9
+        self._validation_pending = True
+        self.validation = ValidationCoordinator(self)
+        self.validation.completed.connect(self._validation_completed)
+        self._build_error = "Checking installer settings..."
         self.setObjectName("installerPanel")
         self.setStyleSheet(f"""
             QWidget {{ background: {qcolor_name(Colors.WINDOW)}; color: white;
@@ -138,9 +140,9 @@ class InstallerPanel(QWidget):
         self.files_page = ApplicationFilesPage()
         self.shortcuts_page = ApplicationShortcutsPage()
         self.uninstaller_page = ApplicationUninstallerPage(self.shortcuts_page)
-        self.documentation_page = ApplicationDocumentationPage()
+        self.documentation_page = ApplicationDocumentationPage(defer_validation=True)
         self.install_mode_page = SetupInstallModePage()
-        self.compiler_page = CompilerSettingsPage()
+        self.compiler_page = CompilerSettingsPage(defer_validation=True)
         self.finish_page = FinishSetupPage(self)
         self.sections = [
             ("Saved Setups", saved), ("Application Info", self.info_page),
@@ -232,96 +234,127 @@ class InstallerPanel(QWidget):
             signal.connect(self.settings_changed)
         self.nav.setCurrentRow(0)
         self.refresh()
+        from exe_builder.ui.ui_diagnostics import UIDiagnostics
+        self.diagnostics = UIDiagnostics.from_environment(self)
 
     def settings_changed(self, *_):
         if not self._restoring:
-            self.finish_page.build_button.setEnabled(False)
+            self.validation.invalidate()
+            self._mark_validation_pending()
             self.refresh_timer.start()
 
+    def _mark_validation_pending(self):
+        self._validation_pending = True
+        self._build_error = PENDING
+        self.finish_page.build_button.setEnabled(False)
+        for button in self.continue_buttons:
+            button.setEnabled(False)
+
     def section_errors(self):
-        c = SetupConfig.from_window(self)
-        errors = ["", "", "", "", "", "", "", "", ""]
-        if not c.name or not c.version:
-            errors[1] = "Enter the application name and version."
-        if not windows_name(c.folder):
-            errors[2] = "Enter a valid application folder name."
-        elif c.location == 2 and not PureWindowsPath(c.custom_location).is_absolute():
-            errors[2] = "Enter an absolute custom installation location."
-        try:
-            if not self.files_page.has_valid_executable():
-                raise ValueError("Select an existing application EXE.")
-            c.collect_files()
-        except (ValueError, OSError) as error:
-            errors[3] = str(error)
-        if not c.shortcuts["no_folder"]:
-            if not windows_name(c.shortcuts["folder"]):
-                errors[4] = "Enter a valid Start Menu folder name."
-            elif c.shortcuts["website"] and not c.website.lower().startswith(("http://", "https://")):
-                errors[4] = "Enter an http:// or https:// application website for the shortcut."
-        if not self.documentation_page.is_complete():
-            errors[6] = "Choose existing .txt or .rtf documents, or clear the optional paths."
-        errors[8] = self.compiler_page.validation_message()
-        return errors
+        return self._errors
 
     def build_error(self):
-        try:
-            if self.compiler_page.needs_password():
-                return "Re-enter the saved setup password on Compiler Settings, or remove its requirement."
-            SetupConfig.from_window(self).validate()
-        except (ValueError, OSError) as error:
-            return str(error)
-        if getattr(sys, "frozen", False):
-            return "Installer builds require running EXE Builder from Python source."
-        missing = [name for name in ("PyInstaller", "cryptography") if importlib.util.find_spec(name) is None]
-        if missing:
-            return "Install " + ", ".join(missing) + " in the Python environment running EXE Builder."
-        return ""
+        return self._build_error
 
-    def refresh(self):
+    def refresh(self, purpose=None):
         if self._restoring:
             return
-        self._errors = self.section_errors()
+        self.refresh_timer.stop()
+        self._mark_validation_pending()
+        self._render_validation()
+        self.validation.request(SetupConfig.from_window(self), self.compiler_page.needs_password(),
+                                self.finish_page.output, purpose)
+        diagnostics = getattr(self, "diagnostics", None)
+        if diagnostics:
+            diagnostics.record("validation_requested")
+
+    def _validation_completed(self, purpose, result):
+        self._validation_pending = False
+        self._errors = result.errors
+        self._build_error = result.build_error
+        self.finish_page.artifact_exists = result.artifact_exists
+        self.documentation_page.validation_label.setText(self._errors[6])
+        self.compiler_page.validation_label.setText(self._errors[8])
+        diagnostics = getattr(self, "diagnostics", None)
+        if diagnostics:
+            diagnostics.record("validation_completed", duration_ms=result.duration_ms)
+        if purpose and purpose[0] == "restore":
+            self._reachable = next((i for i in range(1, 9) if self._errors[i]), 9) if purpose[1] else 1
+            self.nav.setCurrentRow(1)
+        elif purpose and purpose[0] == "advance" and not self._errors[purpose[1]]:
+            self._reachable = max(self._reachable, purpose[1] + 1)
+            self.nav.setCurrentRow(purpose[1] + 1)
+        self._render_validation()
+        if purpose and purpose[0] == "build":
+            self.finish_page.build_validated(result)
+
+    def _render_validation(self):
         busy = self.finish_page.busy
-        build_error = self.build_error()
+        build_error = self._build_error
         for i, (name, _) in enumerate(self.sections):
             error = self._errors[i] if i < 9 else build_error
             available = i <= self._reachable
             color = Colors.SUCCESS if not error and available else Colors.ERROR if available else Colors.MUTED_BORDER
-            self.frames[i].setStyleSheet(
-                f"QFrame#installerSection{i} {{ border: 2px solid {qcolor_name(color)}; border-radius: 6px; }}")
-            self.statuses[i].setText(error if available and error else f"{name} ready" if available else "Complete the earlier tabs to continue.")
-            self.statuses[i].setStyleSheet(f"color: {qcolor_name(color) if available else '#aaaaaa'};")
-            self.nav.item(i).setForeground(Colors.WHITE)
-            self.nav.item(i).setFlags(self.nav.item(i).flags() | Qt.ItemIsEnabled if available and not busy
-                                      else self.nav.item(i).flags() & ~Qt.ItemIsEnabled)
+            style = f"QFrame#installerSection{i} {{ border: 2px solid {qcolor_name(color)}; border-radius: 6px; }}"
+            if self.frames[i].styleSheet() != style:
+                self.frames[i].setStyleSheet(style)
+            text = error if available and error else f"{name} ready" if available else "Complete the earlier tabs to continue."
+            if self._validation_pending and available and i == self.nav.currentRow():
+                text = PENDING
+            if self.statuses[i].text() != text:
+                self.statuses[i].setText(text)
+            style = f"color: {qcolor_name(color) if available else '#aaaaaa'};"
+            if self.statuses[i].styleSheet() != style:
+                self.statuses[i].setStyleSheet(style)
+            item = self.nav.item(i)
+            if item.foreground().color() != Colors.WHITE:
+                item.setForeground(Colors.WHITE)
+            flags = item.flags() | Qt.ItemIsEnabled if available and not busy else item.flags() & ~Qt.ItemIsEnabled
+            if item.flags() != flags:
+                item.setFlags(flags)
             if i < 9:
-                self.continue_buttons[i].setEnabled(not busy and not error and available)
+                self.continue_buttons[i].setEnabled(not busy and not self._validation_pending and not error and available)
                 self.sections[i][1].setEnabled(not busy)
-        self.finish_page.update_actions()
+        self.finish_page.update_actions(build_error=build_error)
         if not busy and self.nav.currentRow() == 9 and self.finish_page.outcome is None:
-            self.finish_page.status.setText(build_error or "Ready to build installer.")
-            self.finish_page.status.setStyleSheet(f"color: {qcolor_name(Colors.ERROR if build_error else Colors.SUCCESS)};")
+            self.update_build_status()
+
+    def update_build_status(self):
+        status = self.finish_page.status
+        text = self._build_error or "Ready to build installer."
+        style = f"color: {qcolor_name(Colors.ERROR if self._build_error else Colors.SUCCESS)};"
+        if status.text() != text:
+            status.setText(text)
+        if status.styleSheet() != style:
+            status.setStyleSheet(style)
 
     def advance(self, index):
         if self.finish_page.busy:
             return
         if index == 0:
-            if not self.load_selected_setup():
-                return
-        self.refresh()
-        if self._errors[index]:
-            return
-        self._reachable = max(self._reachable, index + 1)
-        self.refresh()
-        self.nav.setCurrentRow(index + 1)
+            self.load_selected_setup()
+        else:
+            self.refresh(purpose=("advance", index))
 
     def show_section(self, index):
         if index < 0:
             return
+        diagnostics = getattr(self, "diagnostics", None)
+        if diagnostics is None:
+            self._show_section(index)
+            return
+        token = diagnostics.begin_switch(index)
+        try:
+            self._show_section(index)
+        finally:
+            diagnostics.end_switch(token)
+
+    def _show_section(self, index):
         self.pages.setCurrentIndex(index)
         if index == 9 and not self.finish_page.busy:
-            self.finish_page.prepare()
-        self.refresh()
+            self.finish_page.prepare(build_error=self._build_error)
+            if self.finish_page.outcome is None:
+                self.update_build_status()
 
     def on_build_busy(self, busy):
         self.host.building = busy
@@ -329,7 +362,7 @@ class InstallerPanel(QWidget):
         self.finish_page.build_button.setText("Cancel Build" if busy else "Build Setup")
         # Cancellation remains available while the other build actions are locked.
         self.cancel_button.setVisible(busy)
-        self.refresh()
+        self._render_validation()
         if not busy and getattr(self.host, "_installer_close_pending", False):
             self.host.close()
 
@@ -364,11 +397,11 @@ class InstallerPanel(QWidget):
             self.preset_warning.setVisible(True)
             return False
         self._restoring = False
-        errors = self.section_errors()
-        self._reachable = next((i for i in range(1, 9) if errors[i]), 9) if preset else 1
+        self._reachable = 1
         self.finish_page.output = None
+        self.finish_page.artifact_exists = False
         self.finish_page.outcome = None
-        self.refresh()
+        self.refresh(purpose=("restore", bool(preset)))
         return True
 
 
