@@ -55,6 +55,7 @@ from exe_builder.ui.styles import (
     APPEND_PY_VERSION_INITIAL_STYLE,
     APP_TITLE_CONTAINER_STYLE,
     APP_TITLE_LABEL_STYLE,
+    BUILD_ACTION_BUTTON_SIZE,
     BUILD_OPTIONS_DIALOG_STYLE,
     CENTER_DIVIDER_STYLE,
     COMBO_BOX_STYLE,
@@ -1067,12 +1068,12 @@ class EXEBuilderApp(QWidget):
 
         self.build_btn = QPushButton("Build EXE")
         self.build_btn.setFont(QFont("Rubik UI", 12, QFont.Bold))
-        self.build_btn.setFixedSize(180, 35)
+        self.build_btn.setFixedSize(*BUILD_ACTION_BUTTON_SIZE)
         self.build_btn.clicked.connect(self.build_controller.build_exe)
 
         self.python_open_output_btn = QPushButton("Open Output Folder")
         self.python_open_output_btn.setFont(QFont("Rubik UI", 12, QFont.Bold))
-        self.python_open_output_btn.setFixedSize(180, 35)
+        self.python_open_output_btn.setFixedSize(*BUILD_ACTION_BUTTON_SIZE)
         self.python_open_output_btn.clicked.connect(
             self.build_controller.open_python_output_folder
         )
@@ -3365,7 +3366,7 @@ class EXEBuilderApp(QWidget):
         self.dotnet_publish_btn = QPushButton("Publish")
         self.dotnet_open_output_btn = QPushButton("Open Output Folder")
         for button in (self.dotnet_publish_btn, self.dotnet_open_output_btn):
-            button.setFixedSize(180, 35)
+            button.setFixedSize(*BUILD_ACTION_BUTTON_SIZE)
             button.setFont(QFont("Rubik UI", 12, QFont.Bold))
             button.setStyleSheet(button_base())
             actions.addWidget(button)

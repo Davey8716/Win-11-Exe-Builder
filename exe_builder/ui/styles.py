@@ -49,6 +49,9 @@ def qcolor_name(color: QColor) -> str:
     return color.name(QColor.HexRgb)
 
 
+BUILD_ACTION_BUTTON_SIZE = (180, 35)
+
+
 def build_mode_button_font() -> QFont:
     """Return the typography shared by the build-mode toggle buttons."""
     return QFont("Rubik UI", 10, QFont.DemiBold)

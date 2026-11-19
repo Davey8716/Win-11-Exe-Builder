@@ -17,8 +17,9 @@ from ..build.external_python import external_python_environment
 from ..build.self_update import is_frozen_self_target, path_is_within
 from ..installer.setup_config import SetupConfig
 from ..installer.validation import ValidationCoordinator, validate_snapshot
-from ..ui.styles import (Colors, MAIN_FRAME_STYLE, button_base, build_disabled_button,
-                         build_mode_button_font, COMBO_BOX_STYLE)
+from ..ui.styles import (BUILD_ACTION_BUTTON_SIZE, Colors, MAIN_FRAME_STYLE,
+                         button_base, build_disabled_button, build_mode_button_font,
+                         COMBO_BOX_STYLE, qcolor_name)
 from .dotnet_publish_controller import DOTNET_BUILD_ALL_SEQUENCES, dotnet_output_name
 
 
@@ -121,23 +122,24 @@ class CombinedController(QWidget):
         self.title_options_layout.addWidget(title)
         self.title_options_layout.addStretch()
         layout.addLayout(self.title_options_layout)
-        intro = QLabel("Configure your application and installer on their own pages, then build both here.")
-        intro.setWordWrap(True)
-        layout.addWidget(intro)
         source_row = QHBoxLayout()
-        source_row.addWidget(QLabel("Application builder"))
+        source_label = QLabel("EXE builder")
+        source_label.setFont(QFont("Rubik UI", 11, QFont.Bold))
+        source_row.addWidget(source_label)
         self.source = QComboBox()
         self.source.addItem("Python", "python")
         self.source.addItem("C# .NET", "dotnet")
+        self.source.setFont(QFont("Rubik UI", 12))
         self.source.setStyleSheet(COMBO_BOX_STYLE)
         source_row.addWidget(self.source)
         source_row.addStretch()
         layout.addLayout(source_row)
-        self.application_summary, self.application_status, self.configure_exe = self.card(layout, "Application", "Configure EXE")
+        self.application_summary, self.application_status, self.configure_exe = self.card(layout, "EXE", "Configure EXE")
         self.installer_summary, self.installer_status, self.configure_installer = self.card(layout, "Installer", "Configure Installer")
         self.configure_exe.clicked.connect(self.open_application)
         self.configure_installer.clicked.connect(self.open_installer)
-        self.status = QLabel("Configure both builders to begin.")
+        self.status = QLabel("Configure the EXE and installer to begin.")
+        self.status.setFont(QFont("Rubik UI", 12, QFont.Bold))
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.PlainText)
         layout.addWidget(self.status)
@@ -146,10 +148,11 @@ class CombinedController(QWidget):
         self.progress.setValue(0)
         layout.addWidget(self.progress)
         self.start = QPushButton("Build Both")
-        self.start.setMinimumHeight(36)
-        self.start.setToolTip("Build the application, then automatically compile its installer using the configured settings.")
+        self.start.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.start.setFixedSize(*BUILD_ACTION_BUTTON_SIZE)
+        self.start.setToolTip("Build the EXE, then build its installer.")
         self.start.clicked.connect(self.start_or_cancel)
-        layout.addWidget(self.start)
+        layout.addWidget(self.start, alignment=Qt.AlignHCenter)
         self.results = QListWidget()
         self.results.setMaximumHeight(115)
         self.results.hide()
@@ -158,6 +161,8 @@ class CombinedController(QWidget):
         actions = QHBoxLayout()
         self.folder_button = QPushButton("Open Folder")
         self.run_button = QPushButton("Run Setup")
+        for button in (self.folder_button, self.run_button):
+            button.setFont(QFont("Rubik UI", 12, QFont.Bold))
         self.folder_button.hide()
         self.run_button.hide()
         self.folder_button.clicked.connect(self.open_folder)
@@ -181,7 +186,7 @@ class CombinedController(QWidget):
             "QPushButton { background: #4a6fa8; color: white; border: 2px solid black; border-radius: 4px; padding: 4px; }"
             "QPushButton:disabled { background: #3c3c3c; color: #aaaaaa; }"
             "QProgressBar { background: #19232d; color: white; border: 1px solid black; text-align: center; }"
-            "QProgressBar::chunk { background: #4a6fa8; }")
+            f"QProgressBar::chunk {{ background: {qcolor_name(Colors.SUCCESS)}; }}")
         self.source.currentIndexChanged.connect(self.source_changed)
 
     def card(self, layout, heading, action):
@@ -190,13 +195,17 @@ class CombinedController(QWidget):
         frame.setStyleSheet(MAIN_FRAME_STYLE)
         content = QVBoxLayout(frame)
         title = QLabel(heading)
-        title.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        title.setFont(QFont("Rubik UI", 14, QFont.Bold))
         summary, status, button = QLabel(), QLabel(), QPushButton(action)
+        button.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        button.setFixedSize(*BUILD_ACTION_BUTTON_SIZE)
         for label in (summary, status):
+            label.setFont(QFont("Rubik UI", 11))
             label.setWordWrap(True)
             label.setTextFormat(Qt.PlainText)
-        for widget in (title, summary, status, button):
+        for widget in (title, summary, status):
             content.addWidget(widget)
+        content.addWidget(button, alignment=Qt.AlignHCenter)
         button.setStyleSheet(button_base())
         layout.addWidget(frame)
         return summary, status, button
@@ -277,9 +286,9 @@ class CombinedController(QWidget):
         context, source, error = self.configuration()
         values, config = context[1], context[2]
         destination = str(Path(values["output"]) / values["name"]) if values["output"] and values["name"] else "Not configured"
-        self.application_summary.setText(f"{source or 'No project selected'}\nApplication output: {destination}")
+        self.application_summary.setText(f"{source or 'No project selected'}\nEXE output: {destination}")
         self.installer_summary.setText(f"{config.name or 'No application name'} — {config.version or 'No version'}\nInstaller: {config.output}")
-        self.application_status.setText(error or "Application inputs ready")
+        self.application_status.setText(error or "EXE ready to build")
         if context != self.context:
             self.context = context
             self.checked = None
@@ -298,8 +307,8 @@ class CombinedController(QWidget):
                 except (KeyError, ValueError, OSError) as failure:
                     self.failure = str(failure)
         ready = not error and self.checked == context
-        self.installer_status.setText("Checking installer and compiler readiness…" if self.pending_check else
-                                      "Installer ready" if ready else self.failure or "Configure Installer Builder first.")
+        self.installer_status.setText("Checking installer settings…" if self.pending_check else
+                                      "Installer ready to build" if ready else self.failure or "Configure the installer.")
         self.start.setEnabled(ready and not busy)
         self.start.setStyleSheet(button_base() if ready else build_disabled_button())
 

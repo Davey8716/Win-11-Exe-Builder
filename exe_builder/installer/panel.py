@@ -1,6 +1,7 @@
 """Guided installer workflow embedded in the EXE Builder window."""
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QPushButton, QRadioButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
@@ -42,8 +43,9 @@ class InstallerPanel(QWidget):
         self.python_version = ""
         self._displayed_build_python = None
         self.setObjectName("installerPanel")
+        self.setFont(QFont("Rubik UI", 11))
         self.setStyleSheet(
-            installer_stylesheet()
+            installer_stylesheet(use_runtime_font=False)
             + f"QWidget#installerPanel {{ background: {qcolor_name(Colors.WINDOW)}; }}"
             + vertical_scrollbar_style("QWidget#installerPanel")
         )
@@ -106,14 +108,15 @@ class InstallerPanel(QWidget):
         saved = QWidget()
         layout = QVBoxLayout(saved)
         heading = QLabel("Saved Setups")
-        heading.setStyleSheet("font-size: 14pt; font-weight: 700;")
         layout.addWidget(heading)
-        intro = QLabel("Choose a saved setup or start a new installer for an existing application EXE.")
+        intro = QLabel("Select a saved setup or start a new setup.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
         self.preset_dropdown = QComboBox()
+        self.preset_dropdown.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.preset_dropdown.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         layout.addWidget(self.preset_dropdown)
-        self.delete_setup_button = QPushButton("Delete this current chosen setup")
+        self.delete_setup_button = QPushButton("Delete Setup")
         self.delete_setup_button.setEnabled(False)
         self.delete_setup_button.clicked.connect(self.delete_selected_setup)
         self.preset_dropdown.currentIndexChanged.connect(self.update_delete_setup_action)
@@ -145,7 +148,7 @@ class InstallerPanel(QWidget):
             page_layout = QVBoxLayout(page)
             page_layout.setContentsMargins(20, 20, 20, 20)
             title = QLabel("Installer Builder")
-            title.setStyleSheet("font-size: 14pt; font-weight: 700;")
+            title.setFont(QFont("Rubik UI", 18, QFont.Bold))
             page_layout.addWidget(title)
             frame = QFrame()
             frame.setObjectName(f"installerSection{index}")
@@ -157,12 +160,18 @@ class InstallerPanel(QWidget):
                 field.setMaximumWidth(16777215)
             if content is self.compiler_page:
                 self.compiler_page.apply_compact_field_widths()
+            choices = content.findChildren(QCheckBox) + content.findChildren(QRadioButton)
+            for control in content.findChildren(QPushButton) + choices:
+                if not control.testAttribute(Qt.WA_SetFont):
+                    control.setFont(QFont("Rubik UI", 11, QFont.Bold))
             for label in content.findChildren(QLabel):
+                if not label.testAttribute(Qt.WA_SetFont):
+                    label.setFont(QFont("Rubik UI", 11))
                 label.setWordWrap(True)
                 label.setTextFormat(Qt.PlainText)
                 label.setMinimumWidth(0)
                 label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-            for checkbox in content.findChildren(QCheckBox) + content.findChildren(QRadioButton):
+            for checkbox in choices:
                 checkbox.setToolTip(checkbox.text())
                 # Qt checkboxes do not wrap; retain the full wording beside the indicator.
                 lines = [""]
@@ -175,10 +184,11 @@ class InstallerPanel(QWidget):
                 checkbox.setText("\n".join(lines))
             first = content.layout().itemAt(0)
             if first and isinstance(first.widget(), QLabel):
-                first.widget().setStyleSheet("font-size: 14pt; font-weight: 700;")
+                first.widget().setFont(QFont("Rubik UI", 14, QFont.Bold))
             content.layout().setContentsMargins(10, 10, 10, 10)
             frame_layout.addWidget(content)
             status = QLabel()
+            status.setFont(QFont("Rubik UI", 12, QFont.Bold))
             status.setWordWrap(True)
             status.setTextFormat(Qt.PlainText)
             frame_layout.addWidget(status)
@@ -186,7 +196,8 @@ class InstallerPanel(QWidget):
             self.frames.append(frame)
             self.statuses.append(status)
             if index < 9:
-                button = QPushButton("Continue" if index else "Load setup and continue")
+                button = QPushButton("Continue" if index else "Load Setup and Continue")
+                button.setFont(QFont("Rubik UI", 12, QFont.Bold))
                 button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
                 button.clicked.connect(lambda checked=False, index=index: self.advance(index))
                 page_layout.addWidget(button, alignment=Qt.AlignRight)
@@ -195,6 +206,7 @@ class InstallerPanel(QWidget):
             scroll.setWidgetResizable(True)
             scroll.setWidget(page)
             self.pages.addWidget(scroll)
+        self.finish_page.build_button.setFont(QFont("Rubik UI", 12, QFont.Bold))
 
         self.info_page.name_input.textChanged.connect(self.folder_page.set_application_name)
         self.info_page.name_input.textChanged.connect(self.shortcuts_page.set_application_name)

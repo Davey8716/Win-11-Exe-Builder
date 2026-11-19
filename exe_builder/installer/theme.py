@@ -25,13 +25,14 @@ def asset_path(name):
     return (folder / name).as_posix()
 
 
-def installer_stylesheet():
+def installer_stylesheet(*, use_runtime_font=True):
     check = asset_path("check_black.svg")
     disabled_check = asset_path("check_disabled.svg")
     up = asset_path("scroll_up_white.svg")
     down = asset_path("scroll_down_white.svg")
+    font = "font: bold 12pt 'Rubik UI', 'Segoe UI';" if use_runtime_font else ""
     return f"""
-        QWidget {{ color: white; font: bold 12pt 'Rubik UI', 'Segoe UI'; }}
+        QWidget {{ color: white; {font} }}
         QLabel, QCheckBox, QRadioButton {{ background: transparent; }}
         QLineEdit, QComboBox, QListWidget, QPlainTextEdit, QTextEdit {{
             background: {PANEL}; color: white; border: 2px solid black;
