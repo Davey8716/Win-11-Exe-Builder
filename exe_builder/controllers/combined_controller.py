@@ -208,7 +208,11 @@ class CombinedController(QWidget):
     def card(self, layout, heading, action):
         frame = QFrame()
         frame.setObjectName("configurationFrame")
-        frame.setStyleSheet(MAIN_FRAME_STYLE)
+        frame.setStyleSheet(MAIN_FRAME_STYLE + f"""
+            QFrame#configurationFrame {{
+                border: 2px solid {qcolor_name(Colors.SUCCESS)};
+            }}
+        """)
         content = QVBoxLayout(frame)
         title = QLabel(heading)
         title.setFont(QFont("Rubik UI", 14, QFont.Bold))
