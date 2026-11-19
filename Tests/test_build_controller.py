@@ -570,6 +570,9 @@ class DummyValidationController:
     def update_build_button(self):
         pass
 
+    def validation_status_message(self):
+        pass
+
 
 class DummyThread:
     def __init__(self):
@@ -624,6 +627,12 @@ class CapturingWorker:
     def __init__(self, app, cmd):
         app.captured_cmds.append(cmd)
         self.finished = DummySignal()
+        # Model a compiler producing its artifact in the requested staging folder.
+        dist = Path(next(arg.split("=", 1)[1] for arg in cmd if arg.startswith("--distpath=")))
+        name = next(arg.split("=", 1)[1] for arg in cmd if arg.startswith("--name="))
+        target = dist / name
+        target.mkdir(parents=True, exist_ok=True)
+        (target / (name + ".exe")).write_bytes(b"MZfixture")
 
     def moveToThread(self, _thread):
         pass
@@ -789,7 +798,6 @@ def latest_build_target(app):
 
 def finish_current_build_successfully(controller, app):
     target_dir = latest_build_target(app)
-    target_dir.mkdir(parents=True, exist_ok=True)
     controller._on_build_complete_ui(0, "", "")
     return target_dir
 
@@ -952,6 +960,7 @@ def test_rebuilding_same_output_uses_new_icon_and_clears_exact_artifacts(tmp_pat
     controller = BuildController(app)
 
     controller.build_exe(None)
+    controller._on_build_complete_ui(0, "", "")
 
     output_dir = Path(app.output_path_input.text())
     stale_paths = [
@@ -975,11 +984,12 @@ def test_rebuilding_same_output_uses_new_icon_and_clears_exact_artifacts(tmp_pat
     assert icon_a_path not in second_cmd
     assert f"{icon_a_path}{os.pathsep}_exe_builder_tray_icon.ico" not in " ".join(second_cmd)
     assert f"{icon_b_path}{os.pathsep}_exe_builder_tray_icon.ico" in second_cmd
-    assert all(not (stale_path / "stale.txt").exists() for stale_path in stale_paths)
+    assert all((stale_path / "stale.txt").exists() for stale_path in stale_paths)
 
     target_dir = output_dir / "Builder"
-    target_dir.mkdir()
     controller._on_build_complete_ui(0, "", "")
+    assert not (target_dir / "stale.txt").exists()
+    assert all((path / "stale.txt").exists() for path in stale_paths[1:])
 
     assert_folder_has_no_generated_icon_metadata(target_dir)
 
@@ -1002,7 +1012,6 @@ def test_rebuilding_same_output_with_no_icon_passes_explicit_none(tmp_path, monk
     app.icon_path = ""
     create_legacy_folder_icon_metadata(target_dir)
     controller.build_exe(None)
-    target_dir.mkdir()
     controller._on_build_complete_ui(0, "", "")
 
     first_cmd, second_cmd = app.captured_cmds
@@ -1014,7 +1023,7 @@ def test_rebuilding_same_output_with_no_icon_passes_explicit_none(tmp_path, monk
     assert_folder_has_no_generated_icon_metadata(target_dir)
 
 
-def test_rebuild_aborts_before_pyinstaller_when_existing_output_is_locked(tmp_path, monkeypatch):
+def test_rebuild_preserves_existing_output_when_publication_is_locked(tmp_path, monkeypatch):
     patch_build_runtime(monkeypatch)
     app = make_buildable_app(tmp_path)
     controller = BuildController(app)
@@ -1022,23 +1031,48 @@ def test_rebuild_aborts_before_pyinstaller_when_existing_output_is_locked(tmp_pa
     target_dir.mkdir()
     locked_file = target_dir / "python314.dll"
     locked_file.write_bytes(b"in use")
-    real_rmtree = build_controller.shutil.rmtree
+    from exe_builder.build import output_publication
+    real_replace = output_publication.os.replace
 
-    def fail_for_locked_target(path, *args, **kwargs):
-        if Path(path) == target_dir:
+    def fail_for_locked_target(source, destination):
+        if Path(source) == target_dir:
             raise PermissionError(5, "Access is denied", str(locked_file))
-        return real_rmtree(path, *args, **kwargs)
+        return real_replace(source, destination)
 
-    monkeypatch.setattr(build_controller.shutil, "rmtree", fail_for_locked_target)
+    monkeypatch.setattr(output_publication.os, "replace", fail_for_locked_target)
 
     controller.build_exe(None)
+    assert locked_file.read_bytes() == b"in use"
+    controller._on_build_complete_ui(0, "", "")
 
-    assert app.captured_cmds == []
+    assert len(app.captured_cmds) == 1
     assert app.building is False
     assert app.build_process is None
-    assert "Close any running copy of the generated EXE" in app.last_status
-    assert f"Locked path: {target_dir}" in app.last_status
+    assert "Close the running application" in app.last_status
+    assert locked_file.read_bytes() == b"in use"
     assert "Access is denied" in app.last_status
+
+
+def test_combined_self_rebuild_requires_a_separate_output_folder(tmp_path, monkeypatch):
+    patch_build_runtime(monkeypatch)
+    app = make_buildable_app(tmp_path)
+    target = Path(app.output_path_input.text()) / "Builder"
+    target.mkdir()
+    executable = target / "Builder.exe"
+    executable.write_bytes(b"running")
+    outcomes = []
+    app.workflow_controller = SimpleNamespace(
+        begin_run=lambda mode: None, suppress_post_build=lambda: True,
+        finished=lambda *args: outcomes.append(args),
+    )
+    monkeypatch.setattr(build_controller, "is_frozen_self_target", lambda path: Path(path) == target)
+    controller = BuildController(app)
+    controller.build_exe()
+    assert executable.read_bytes() == b"running"
+    assert app.captured_cmds == []
+    assert not app.building
+    assert "different output folder" in app.last_status
+    assert outcomes == [("python", False)]
 
 
 def test_frozen_self_rebuild_stages_icon_build_and_restarts(tmp_path, monkeypatch):
@@ -1068,7 +1102,7 @@ def test_frozen_self_rebuild_stages_icon_build_and_restarts(tmp_path, monkeypatc
     assert plan.staging_root in app.current_build_paths
 
     staged_dir = Path(plan.staged_dir)
-    staged_dir.mkdir(parents=True)
+    staged_dir.mkdir(parents=True, exist_ok=True)
     (staged_dir / "Builder.exe").write_bytes(b"replacement")
     controller._on_build_complete_ui(0, "", "")
 
@@ -1110,7 +1144,7 @@ def test_self_update_launcher_failure_keeps_current_app_running(tmp_path, monkey
     controller.build_exe(None)
     plan = controller._pending_self_update
     staged_dir = Path(plan.staged_dir)
-    staged_dir.mkdir(parents=True)
+    staged_dir.mkdir(parents=True, exist_ok=True)
     (staged_dir / "Builder.exe").write_bytes(b"replacement")
     controller._on_build_complete_ui(0, "", "")
 
@@ -1132,7 +1166,7 @@ def test_failed_self_rebuild_removes_staging_and_preserves_live_output(tmp_path,
 
     controller.build_exe(None)
     plan = controller._pending_self_update
-    Path(plan.staged_dir).mkdir(parents=True)
+    Path(plan.staged_dir).mkdir(parents=True, exist_ok=True)
     (Path(plan.staged_dir) / "partial.tmp").write_bytes(b"partial")
     controller._on_build_complete_ui(1, "", "build failed")
 
@@ -1154,7 +1188,7 @@ def test_mass_build_defers_self_update_until_final_output_succeeds(tmp_path, mon
 
     controller.build_exe(None)
     plan = controller._pending_self_update
-    Path(plan.staged_dir).mkdir(parents=True)
+    Path(plan.staged_dir).mkdir(parents=True, exist_ok=True)
     (Path(plan.staged_dir) / "Builder.exe").write_bytes(b"replacement")
 
     controller._on_build_complete_ui(0, "", "")
@@ -1285,9 +1319,8 @@ def test_mass_datetime_desktop_build_centers_all_outputs_after_final_success(tmp
     assert centered == [app.current_build_paths]
     assert all(str(path) in app.current_build_paths for path in built_dirs)
     for target_dir in built_dirs:
-        name = Path(target_dir).name
-        assert os.path.join(desktop_path, "build", name) in app.current_build_paths
-        assert os.path.join(desktop_path, "spec", name) in app.current_build_paths
+        assert (target_dir / (target_dir.name + ".exe")).is_file()
+    assert not any(".exe-builder-" in path for path in app.current_build_paths)
     assert app.debug_log_path in app.current_build_paths
 
 
@@ -1705,6 +1738,7 @@ def test_mass_datetime_build_cancel_restores_state(tmp_path, monkeypatch):
     app.build_process = object()
 
     def fake_cancel(self):
+        self.app.build_cancel_event.set()
         self.app.build_process = None
         self.app.building = False
         self.app.cancelled = True
@@ -1714,6 +1748,7 @@ def test_mass_datetime_build_cancel_restores_state(tmp_path, monkeypatch):
     controller.build_exe(None)
 
     assert app.cancelled is True
+    controller._on_build_complete_ui(-1, "", "cancelled")
     assert controller._mass_datetime_active is False
     assert app.append_datetime is False
     assert app.datetime_format == MASS_DATETIME_BUILD_SENTINEL
@@ -1742,6 +1777,7 @@ def test_iso_mass_datetime_build_cancel_restores_state(tmp_path, monkeypatch):
     app.build_process = object()
 
     def fake_cancel(self):
+        self.app.build_cancel_event.set()
         self.app.build_process = None
         self.app.building = False
         self.app.cancelled = True
@@ -1751,6 +1787,7 @@ def test_iso_mass_datetime_build_cancel_restores_state(tmp_path, monkeypatch):
     controller.build_exe(None)
 
     assert app.cancelled is True
+    controller._on_build_complete_ui(-1, "", "cancelled")
     assert controller._mass_datetime_active is False
     assert app.append_datetime is False
     assert app.datetime_format == ISO_MASS_DATETIME_BUILD_SENTINEL
@@ -1779,6 +1816,7 @@ def test_uk_mass_datetime_build_cancel_restores_state(tmp_path, monkeypatch):
     app.build_process = object()
 
     def fake_cancel(self):
+        self.app.build_cancel_event.set()
         self.app.build_process = None
         self.app.building = False
         self.app.cancelled = True
@@ -1788,6 +1826,7 @@ def test_uk_mass_datetime_build_cancel_restores_state(tmp_path, monkeypatch):
     controller.build_exe(None)
 
     assert app.cancelled is True
+    controller._on_build_complete_ui(-1, "", "cancelled")
     assert controller._mass_datetime_active is False
     assert app.append_datetime is False
     assert app.datetime_format == UK_MASS_DATETIME_BUILD_SENTINEL
@@ -1816,6 +1855,7 @@ def test_usa_mass_datetime_build_cancel_restores_state(tmp_path, monkeypatch):
     app.build_process = object()
 
     def fake_cancel(self):
+        self.app.build_cancel_event.set()
         self.app.build_process = None
         self.app.building = False
         self.app.cancelled = True
@@ -1825,6 +1865,7 @@ def test_usa_mass_datetime_build_cancel_restores_state(tmp_path, monkeypatch):
     controller.build_exe(None)
 
     assert app.cancelled is True
+    controller._on_build_complete_ui(-1, "", "cancelled")
     assert controller._mass_datetime_active is False
     assert app.append_datetime is False
     assert app.datetime_format == USA_MASS_DATETIME_BUILD_SENTINEL
@@ -1918,7 +1959,7 @@ def test_build_exe_rejects_path_too_long_for_windows_resources(tmp_path, monkeyp
     assert "Choose a shorter EXE name or output folder" in app.last_status
 
 
-def test_build_exe_cleans_only_project_specific_stale_workpath(tmp_path, monkeypatch):
+def test_build_exe_uses_new_workpath_and_preserves_existing_workpaths(tmp_path, monkeypatch):
     patch_build_runtime(monkeypatch)
     app = make_buildable_app(tmp_path)
     build_root = Path(app.output_path_input.text()) / "build"
@@ -1929,7 +1970,7 @@ def test_build_exe_cleans_only_project_specific_stale_workpath(tmp_path, monkeyp
 
     BuildController(app).build_exe(None)
 
-    assert not stale_project.exists()
+    assert stale_project.exists()
     assert sibling_project.is_dir()
 
 
@@ -2171,13 +2212,11 @@ def test_build_exe_adds_project_root_to_paths_and_data(tmp_path, monkeypatch):
     assert app.captured_cmd.index(
         "--collect-all=uiautomation"
     ) < app.captured_cmd.index(str(script))
-    assert f"--workpath={output_dir / 'build'}" in app.captured_cmd
-    assert f"--specpath={output_dir / 'spec' / 'Builder'}" in app.captured_cmd
-    assert app.current_build_paths == [
-        os.path.join(str(output_dir), "Builder"),
-        os.path.join(str(output_dir), "build", "Builder"),
-        os.path.join(str(output_dir), "spec", "Builder"),
-    ]
+    staging = controller._publication.root
+    assert f"--workpath={staging / 'work'}" in app.captured_cmd
+    assert f"--specpath={staging / 'spec'}" in app.captured_cmd
+    assert app.current_temporary_paths == [str(staging)]
+    assert app.current_build_paths == []
 
 
 def test_build_exe_adds_parent_project_sibling_png_assets(tmp_path, monkeypatch):

@@ -29,9 +29,9 @@ def validate_resources():
 
 def probe_python(python):
     if not python:
-        raise ValueError("Select a Python interpreter in Python EXE Builder, then return to Installer Builder.")
+        raise ValueError("Select a Python interpreter in Installer Builder's Compiler Settings.")
     if not Path(python).is_file():
-        raise ValueError("The selected Python interpreter no longer exists. Select it again in Python EXE Builder.")
+        raise ValueError("The installer Python interpreter no longer exists. Select it again in Compiler Settings.")
     script = (
         "import sys,json,importlib.util; "
         "print(json.dumps({'version':list(sys.version_info[:3]),"
@@ -54,7 +54,7 @@ def probe_python(python):
         result = json.loads(stdout)
         version = result["version"]
         if tuple(version) < (3, 11):
-            raise ValueError("Installer builds require Python 3.11 or newer. Select it in Python EXE Builder.")
+            raise ValueError("Installer builds require Python 3.11 or newer. Select it in Compiler Settings.")
         if result["missing"]:
             raise ValueError("Install " + ", ".join(result["missing"]) + " in the selected Python: "
                              + python + " (use -m pip install -r requirements-installer.txt).")

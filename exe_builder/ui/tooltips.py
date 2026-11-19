@@ -16,7 +16,8 @@ PYTHON_SUMMARY_HELP_TEXT = {
     "icon": "File path to Icon if used. Click a valid path to open it in Windows Explorer.",
     "file": "File path to python script folder and file. Click a valid path to open it in Windows Explorer.",
     "output": "File path to the EXE output folder. Click a valid path to open it in Windows Explorer.",
-    "name": "Executable base name, taken automatically from the selected output folder.",
+    "name": "Executable base name. Use the output folder name or enter a custom name.",
+    "application_type": "Windowed hides the console; Console preserves terminal input and output.",
     "python_version": "Append the python version to the file name.",
     "datetime": (
         "Select a date/time format to append to the file name.\n"
@@ -30,7 +31,8 @@ DOTNET_SUMMARY_HELP_TEXT = {
     "project": "File path to the selected SDK-style C# project file.",
     "icon": "File path to the optional application icon used for this publish.",
     "output": "File path to the folder that will receive the C# publish output.",
-    "name": "Executable base name, taken automatically from the selected output folder.",
+    "name": "Executable base name. Use the output folder name or enter a custom name.",
+    "publish_options": "Self-contained includes .NET; Single file can be combined with it. Trim requires self-contained output.",
     "runtime": "Choose the Windows architecture for the published application.",
     "datetime": PYTHON_SUMMARY_HELP_TEXT["datetime"],
 }

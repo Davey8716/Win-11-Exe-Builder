@@ -5,6 +5,7 @@ import json
 import sys
 
 import pytest
+from exe_builder.build.build_settings import normalize_setup
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="The app uses Windows APIs")
@@ -53,7 +54,7 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         assert controls.itemAt(1).widget() is window.saved_build_setup_dropdown
         assert controls.itemAt(2).widget() is window.delete_build_setup_btn
         build_layout = build_page.layout()
-        assert build_layout.spacing() == 16
+        assert build_layout.spacing() == 6
         assert build_layout.indexOf(window.build_summary_frame) < build_layout.indexOf(
             window.build_title.parentWidget()
         )
@@ -240,7 +241,7 @@ def test_save_restore_restart_and_delete_dotnet_build_setup(monkeypatch, tmp_pat
         assert controls.itemAt(1).widget() is window.saved_dotnet_build_setup_dropdown
         assert controls.itemAt(2).widget() is window.dotnet_delete_build_setup_btn
         build_layout = build_page.layout()
-        assert build_layout.spacing() == 16
+        assert build_layout.spacing() == 6
         assert build_layout.indexOf(window.dotnet_build_summary_frame) < build_layout.indexOf(
             window.dotnet_build_title_frame
         )
@@ -315,7 +316,7 @@ def test_save_restore_restart_and_delete_dotnet_build_setup(monkeypatch, tmp_pat
         assert window.dotnet_runtime_combo.currentData() == "win-arm64"
         assert window.dotnet_date_time_dropdown.currentData() == "%d-%m-%Y"
         assert window.dotnet_single_file.isChecked()
-        assert not window.dotnet_self_contained.isChecked()
+        assert window.dotnet_self_contained.isChecked()
         assert window.dotnet_build_summary_values["project"].toolTip() == ""
         assert window.dotnet_build_summary_values["icon"].toolTip() == ""
         assert window.dotnet_build_summary_values["output"].toolTip() == ""
@@ -419,7 +420,7 @@ def test_export_import_saved_setups_are_portable_and_mode_specific(monkeypatch, 
         payload = json.loads(python_backup.read_text(encoding="utf-8"))
         assert payload == {
             "format": "win11-exe-builder-saved-setups",
-            "version": 1,
+            "version": 2,
             "builder": "python",
             "saved_setups": [python_setup],
         }
@@ -429,7 +430,7 @@ def test_export_import_saved_setups_are_portable_and_mode_specific(monkeypatch, 
             QFileDialog, "getOpenFileName", lambda *_args: (str(python_backup), "")
         )
         window._import_saved_build_setups("python")
-        assert window.saved_build_setups == [python_setup]
+        assert window.saved_build_setups == [normalize_setup(python_setup, "python")]
         assert qcolor_name(Colors.SUCCESS) in window.status_label.styleSheet()
         assert scheduled_resets[-1][0] == 3000
         python_refreshes = []
@@ -451,7 +452,7 @@ def test_export_import_saved_setups_are_portable_and_mode_specific(monkeypatch, 
             QFileDialog, "getOpenFileName", lambda *_args: (str(dotnet_backup), "")
         )
         window._import_saved_build_setups("dotnet")
-        assert window.saved_dotnet_build_setups == [dotnet_setup]
+        assert window.saved_dotnet_build_setups == [normalize_setup(dotnet_setup, "dotnet")]
         assert qcolor_name(Colors.SUCCESS) in window.dotnet_status_label.styleSheet()
         assert scheduled_resets[-1][0] == 3000
         dotnet_refreshes = []
@@ -470,7 +471,7 @@ def test_export_import_saved_setups_are_portable_and_mode_specific(monkeypatch, 
             QFileDialog, "getOpenFileName", lambda *_args: (str(python_backup), "")
         )
         window._import_saved_build_setups("dotnet")
-        assert window.saved_dotnet_build_setups == [dotnet_setup]
+        assert window.saved_dotnet_build_setups == [normalize_setup(dotnet_setup, "dotnet")]
         assert "different builder" in window.dotnet_status_label.toPlainText()
         assert qcolor_name(Colors.ERROR) in window.dotnet_status_label.styleSheet()
         assert scheduled_resets[-1][0] == 5000
@@ -552,7 +553,7 @@ def test_saved_setup_backup_sections_accept_matching_json_drops(monkeypatch, tmp
             window.python_saved_setups_backup_section, event
         )
         assert event.accepted
-        assert window.saved_build_setups == [setup]
+        assert window.saved_build_setups == [normalize_setup(setup, "python")]
     finally:
         window._is_closing = True
         window.close()

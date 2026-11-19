@@ -203,6 +203,9 @@ class InstallerPanel(QWidget):
         self.info_page.website_input.textChanged.connect(self.shortcuts_page.website_input.setText)
         self.shortcuts_page.website_input.textChanged.connect(self.info_page.website_input.setText)
         self.default_settings = capture_settings(self)
+        self._interpreter_initialized = False
+        self.compiler_page.python_input.textChanged.connect(self.save_interpreter)
+        self.compiler_page.python_check.clicked.connect(self.refresh)
         self.refresh_presets()
         self.compiler_page.output_folder_committed.connect(self.save_output_folder)
         self.finish_page.busy_changed.connect(self.on_build_busy)
@@ -212,9 +215,6 @@ class InstallerPanel(QWidget):
         self.refresh_timer.setSingleShot(True)
         self.refresh_timer.setInterval(120)
         self.refresh_timer.timeout.connect(self.refresh)
-        python_input = getattr(host, "python_entry_input", None)
-        if isinstance(python_input, QLineEdit):
-            python_input.textChanged.connect(self.settings_changed)
         for _, content in self.sections[1:9]:
             for field in content.findChildren(QLineEdit):
                 field.textChanged.connect(self.settings_changed)
@@ -229,6 +229,48 @@ class InstallerPanel(QWidget):
         self.refresh()
         from exe_builder.ui.ui_diagnostics import UIDiagnostics
         self.diagnostics = UIDiagnostics.from_environment(self)
+
+    def initialize_interpreter(self, seed=True):
+        """Seed once from Python mode; subsequent changes are independent."""
+        from pathlib import Path
+        from .setup_presets import PresetStore
+        controller = getattr(self.host, "state_ctrl", None)
+        base = (Path(controller._state_dir()) if controller is not None
+                else PresetStore().root.parent.parent / "EXEBuilder")
+        self._interpreter_state_path = base / "installer_exe_builder_state.json"
+        import json
+        try:
+            state = json.loads(self._interpreter_state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state = {}
+        if not isinstance(state, dict):
+            state = {}
+        if "python_interpreter_path" not in state and not seed:
+            return
+        selected = state.get("python_interpreter_path", getattr(self.host, "python_interpreter_path", ""))
+        self.compiler_page.python_input.setText(selected if isinstance(selected, str) else "")
+        self._interpreter_initialized = True
+        self.save_interpreter()
+
+    def save_interpreter(self):
+        if not self._interpreter_initialized:
+            return
+        import json
+        import os
+        import tempfile
+        path = self._interpreter_state_path
+        temporary = None
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+                temporary = stream.name
+                json.dump({"python_interpreter_path": self.compiler_page.python_input.text().strip()}, stream)
+            os.replace(temporary, path)
+        except OSError as error:
+            self.compiler_page.python_status.setText(f"Could not save interpreter: {error}")
+        finally:
+            if temporary and os.path.exists(temporary):
+                os.remove(temporary)
 
     def settings_changed(self, *_):
         if not self._restoring:
@@ -261,7 +303,7 @@ class InstallerPanel(QWidget):
         if config.build_python != self._displayed_build_python:
             self._displayed_build_python = config.build_python
             self.compiler_page.python_label.setText("Build Python: " + (config.build_python or
-                "select an interpreter in Python EXE Builder."))
+                "select an interpreter here in Compiler Settings."))
         self.validation.request(config, self.compiler_page.needs_password(),
                                 self.finish_page.output, purpose)
         diagnostics = getattr(self, "diagnostics", None)
@@ -273,6 +315,8 @@ class InstallerPanel(QWidget):
         self._errors = result.errors
         self._build_error = result.build_error
         self.python_version = result.python_version
+        self.compiler_page.python_status.setText(getattr(result, "python_error", "") or (
+            "PySide6, PyInstaller and cryptography are available." if result.python_version else "Checking dependencies…"))
         self._displayed_build_python = result.config.build_python
         # Missing passwords skip interpreter probing; keep its existing label
         # so toggling the password option does not shift the form.

@@ -40,6 +40,7 @@ class ValidationResult:
     duration_ms: float = 0
     output_path: str = ""
     python_version: str = ""
+    python_error: str = ""
 
 
 def validate_snapshot(config, needs_password, artifact, check_cancelled):
@@ -78,12 +79,15 @@ def validate_snapshot(config, needs_password, artifact, check_cancelled):
     except (ValueError, OSError) as error:
         build_error = str(error)
     python_version = ""
-    if not build_error:
-        try:
-            validate_resources()
-            python_version = probe_python(config.build_python)
-        except ValueError as error:
-            build_error = str(error)
+    python_error = ""
+    try:
+        validate_resources()
+        python_version = probe_python(config.build_python)
+    except ValueError as error:
+        python_error = str(error)
+        errors[8] = errors[8] or python_error
+        if not build_error:
+            build_error = python_error
     check_cancelled()
     output = config.output
     result = ValidationResult(config, errors, build_error,
@@ -91,6 +95,7 @@ def validate_snapshot(config, needs_password, artifact, check_cancelled):
     result.duration_ms = (time.perf_counter() - started) * 1000
     result.output_path = str(output)
     result.python_version = python_version
+    result.python_error = python_error
     return result
 
 

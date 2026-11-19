@@ -215,7 +215,7 @@ def test_save_state_persists_independent_dotnet_publish_settings(monkeypatch, tm
         "runtime": "win-arm64",
         "datetime_format": "%d-%m-%Y",
         "self_contained": True,
-        "single_file": False,
+        "single_file": True,
         "trim": False,
         "saved_build_setups": [],
         "recent_projects": [],
@@ -223,6 +223,7 @@ def test_save_state_persists_independent_dotnet_publish_settings(monkeypatch, tm
         "last_non_desktop_output_folder": "",
         "last_build_seconds": 45,
             "guided_dotnet_steps": [],
+        "name_mode": "folder",
     }
     assert not controller.python_state_file_path() == controller.csharp_state_file_path()
 

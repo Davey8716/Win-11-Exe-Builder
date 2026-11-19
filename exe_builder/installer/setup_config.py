@@ -163,7 +163,7 @@ class SetupConfig:
     def from_window(cls, w):
         i, f, s, d, m, c = (w.info_page, w.folder_page, w.shortcuts_page,
                             w.documentation_page, w.install_mode_page, w.compiler_page)
-        selected_python = getattr(w.host, "python_interpreter_path", "")
+        selected_python = c.python_input.text()
         return cls(name=i.name_input.text().strip(), version=i.version_input.text().strip(),
                    build_python=selected_python.strip() if isinstance(selected_python, str) else "",
                    publisher=i.publisher_input.text().strip(), website=i.website_input.text().strip(),

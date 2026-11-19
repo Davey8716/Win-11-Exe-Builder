@@ -1,4 +1,5 @@
 from ..build.output_name import executable_name_error
+from ..build.output_publication import OutputPublication
 """The isolated ``dotnet publish`` workflow used by the C# build mode."""
 
 import os
@@ -222,6 +223,7 @@ class DotnetPublishWorker(QObject):
                     if ret != 0:
                         break
         except Exception as exc:  # surfaced on the UI thread
+            ret = -1
             error = str(exc)
         self.finished.emit(ret, error)
 
@@ -247,6 +249,8 @@ class DotnetPublishController(QObject):
         self._batch_index = 0
         self._completed_outputs = []
         self._last_successful_output = None
+        self._publication = None
+        self._outcome = None
         self.publish_finished.connect(self._on_publish_finished)
 
     def values(self):
@@ -297,6 +301,11 @@ class DotnetPublishController(QObject):
         cursor.mergeBlockFormat(text_format)
         cursor.clearSelection()
         status_label.setTextCursor(cursor)
+
+    def _remember_outcome(self, text, color=Colors.ERROR):
+        self._outcome = ((self.values(), self.selected_datetime_format()), text, color)
+        self._set_status(text)
+        self.app.dotnet_status_label.setStyleSheet(status_text_style(color, border_width=1))
 
     def _ready_publish_status(self):
         """Describe selected global post-build actions in the C# Build section."""
@@ -477,8 +486,8 @@ class DotnetPublishController(QObject):
             return "No Icon cannot remove a project Win32Resource; remove that resource in the C# project."
         if values["runtime"] not in {"win-x64", "win-arm64"}:
             return "Select a Windows target runtime."
-        if not any(values[name] for name in ("self_contained", "single_file", "trim")):
-            return "Select one .NET publish option."
+        if values["trim"] and not values["self_contained"]:
+            return "Trim requires self-contained output."
         if check_sdk:
             try:
                 result = subprocess.run(["dotnet", "--version"], capture_output=True, text=True,
@@ -749,7 +758,13 @@ class DotnetPublishController(QObject):
                 f"QLabel {{ color: {qcolor_name(Colors.BUILD_DISABLED_TEXT if building else Colors.TEXT_LIGHT)}; }}"
             )
         if not building:
-            self._set_status(self._ready_publish_status() if not error else error)
+            if self._outcome and self._outcome[0] == (self.values(), self.selected_datetime_format()):
+                _, text, color = self._outcome
+                self._set_status(text)
+                self.app.dotnet_status_label.setStyleSheet(status_text_style(color, border_width=1))
+            else:
+                self._outcome = None
+                self._set_status(self._ready_publish_status() if not error else error)
 
     def publish(self):
         if getattr(self.app, "building", False):
@@ -757,9 +772,10 @@ class DotnetPublishController(QObject):
             return
         error = self.validation_error(check_sdk=True)
         if error:
-            self._set_status(error)
+            self._remember_outcome(error)
             self.refresh_ui()
             return
+        self._outcome = None
         values = self.values()
         selection = self.selected_datetime_format()
         if selection in DOTNET_BUILD_ALL_SEQUENCES:
@@ -771,6 +787,9 @@ class DotnetPublishController(QObject):
             return
 
         self._run_values = values
+        workflow = getattr(self.app, "workflow_controller", None)
+        if workflow is not None:
+            workflow.begin_run("dotnet")
         self._run_selection = selection
         self._run_timestamp = datetime.now()
         self._pending_outputs = sequence
@@ -781,7 +800,6 @@ class DotnetPublishController(QObject):
         self._publish_icon_path = values["icon"]
         self._cancelled = False
         self.app.building = True
-        self.app.current_build_paths = []
         self.app.build_start_time = time.time()
         self._publish_next()
 
@@ -803,16 +821,15 @@ class DotnetPublishController(QObject):
         name = dotnet_output_name(values["name"], date_format, self._run_timestamp)
         target = os.path.join(values["output"], name)
         try:
-            os.makedirs(target, exist_ok=True)
-            test_path = os.path.join(target, ".exe_builder_write_test.tmp")
-            with open(test_path, "w", encoding="utf-8") as handle:
-                handle.write("ok")
-            os.remove(test_path)
-        except OSError:
+            self._publication = OutputPublication.create(target, source=values["project"])
+        except OSError as exc:
             self.app.building = False
             self._pending_outputs = []
             self.refresh_ui()
-            self._set_status("Cannot write to the selected publish output folder.")
+            self._remember_outcome(f"Cannot prepare publish output: {exc}")
+            workflow = getattr(self.app, "workflow_controller", None)
+            if workflow is not None:
+                workflow.finished("dotnet", False)
             return
 
         self._publish_target = target
@@ -821,11 +838,11 @@ class DotnetPublishController(QObject):
             f"Publishing {self._batch_index}/{self._batch_total}: {label}"
             if self._batch_total > 1 else "Publishing .NET project..."
         )
-        log_name = f"DOTNET_PUBLISH_DEBUG_{name}.log"
+        log_name = f"DOTNET_PUBLISH_DEBUG_{name}_{datetime.now():%Y%m%d_%H%M%S_%f}.log"
         log_path = os.path.join(values["output"], log_name)
         self.app.debug_log_path = log_path
         command = build_dotnet_publish_command(
-            values["project"], values["output"], name, values["runtime"],
+            values["project"], str(self._publication.dist), name, values["runtime"],
             values["self_contained"], values["single_file"], values["trim"], values["icon"],
         )
         self.thread = QThread()
@@ -851,29 +868,83 @@ class DotnetPublishController(QObject):
         self.refresh_ui()
         self._set_status("Publish cancelled.")
 
+    def shutdown(self, timeout_ms=5000):
+        self._cancelled = True
+        self._pending_outputs = []
+        if self.worker is not None:
+            try:
+                self.worker.cancel_requested.set()
+            except RuntimeError:
+                pass
+        proc = getattr(self.app, "build_process", None)
+        if proc is not None and proc.poll() is None:
+            _kill_process_tree(proc)
+        stopped = True
+        if self.thread is not None:
+            try:
+                if self.thread.isRunning():
+                    self.thread.quit()
+                    stopped = self.thread.wait(timeout_ms)
+            except RuntimeError:
+                pass
+        if stopped and self._publication is not None:
+            self._publication.cleanup()
+            self._publication = None
+
     def _on_publish_finished(self, result, error):
         if getattr(self.app, "_is_closing", False):
+            if self._publication is not None:
+                self._publication.cleanup()
+                self._publication = None
             return
         self.app.build_process = None
         if self._cancelled:
+            if self._publication is not None:
+                self._publication.cleanup()
+                self._publication = None
             self.app.building = False
             self.refresh_ui()
-            self._set_status(
+            self._remember_outcome(
                 f"Publish cancelled ({len(self._completed_outputs)} complete)."
                 if self._batch_total > 1 else "Publish cancelled."
             )
+            workflow = getattr(self.app, "workflow_controller", None)
+            if workflow is not None:
+                workflow.finished("dotnet", False)
         elif result == 0:
             try:
+                if self._publication is not None:
+                    old_icon = os.path.join(self._publish_target, TRAY_ICON_NAME)
+                    marker = os.path.join(self._publish_target, TRAY_ICON_MARKER_NAME)
+                    if os.path.isfile(old_icon) and not _is_owned_tray_icon(marker):
+                        self._publication.staged.mkdir(parents=True, exist_ok=True)
+                        staged_icon = self._publication.staged / TRAY_ICON_NAME
+                        if not staged_icon.exists():
+                            shutil.copyfile(old_icon, staged_icon)
                 sync_published_tray_icon(
-                    self._publish_target or self.output_path(),
+                    str(self._publication.staged) if self._publication else self._publish_target or self.output_path(),
                     self._publish_icon_path if self._publish_icon_path is not None else self.values()["icon"],
                 )
+                if self._publication is not None:
+                    self._publication.publish()
+                    self._publication = None
             except OSError as exc:
                 self.app.building = False
                 self._pending_outputs = []
+                try:
+                    with open(self.app.debug_log_path, "a", encoding="utf-8") as log:
+                        log.write(f"\nOutput publication failed: {exc}\n")
+                except (OSError, AttributeError):
+                    pass
                 self.refresh_ui()
                 self.app.dotnet_status_label.setStyleSheet(status_text_style(Colors.ERROR, border_width=1))
-                self._set_status(f"Publish succeeded, but tray icon setup failed: {exc}")
+                self._remember_outcome(f"Could not complete publish: {exc}")
+                if self._publication is not None:
+                    self._publication.cleanup()
+                    self._publication = None
+                workflow = getattr(self.app, "workflow_controller", None)
+                if workflow is not None:
+                    workflow.finished("dotnet", False)
                 return
             target = self._publish_target or self.output_path()
             if target:
@@ -884,6 +955,9 @@ class DotnetPublishController(QObject):
                 self._last_successful_output = (
                     values["output"], values["name"], selection, target
                 )
+                workflow = getattr(self.app, "workflow_controller", None)
+                if workflow is not None:
+                    workflow.record("dotnet", values["project"], values["name"], target, values["icon"])
             if self._pending_outputs:
                 # The previous worker has finished, but its QThread may still
                 # be shutting down. Keep its wrapper alive until then.
@@ -896,9 +970,9 @@ class DotnetPublishController(QObject):
             self.refresh_ui()
             self.app.last_build_seconds = int(time.time() - self.app.build_start_time)
             self.app.dotnet_status_label.setStyleSheet(status_text_style(Colors.SUCCESS, border_width=1))
-            self._set_status(
+            self._remember_outcome(
                 f"Publish complete: {len(self._completed_outputs)} outputs."
-                if self._batch_total > 1 else "Publish complete."
+                if self._batch_total > 1 else "Publish complete.", Colors.SUCCESS
             )
             getattr(self.app.state_ctrl, "save_csharp_state", self.app.state_ctrl.save_state)()
             self.app.build_controller._present_successful_build_outputs(
@@ -906,16 +980,22 @@ class DotnetPublishController(QObject):
             )
             self.app.build_controller._run_success_post_build_action()
         else:
+            if self._publication is not None:
+                self._publication.cleanup()
+                self._publication = None
             self.app.building = False
             self._pending_outputs = []
             self.refresh_ui()
             self.app.dotnet_status_label.setStyleSheet(status_text_style(Colors.ERROR, border_width=1))
             failure = error or "Publish failed. See debug log."
-            self._set_status(
+            self._remember_outcome(
                 f"Output {self._batch_index}/{self._batch_total} failed "
                 f"({len(self._completed_outputs)} complete): {failure}"
                 if self._batch_total > 1 else failure
             )
+            workflow = getattr(self.app, "workflow_controller", None)
+            if workflow is not None:
+                workflow.finished("dotnet", False)
 
     def open_output_folder(self):
         target = self.output_path()

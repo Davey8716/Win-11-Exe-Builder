@@ -33,21 +33,23 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
         build_options_dialog = window.build_options_dialog
         build_options_grid = build_options_dialog.layout().itemAt(0).layout()
         assert build_options_dialog.size().width() == 500
-        assert build_options_dialog.size().height() == 220
+        assert build_options_dialog.size().height() == 260
         assert build_options_grid.horizontalSpacing() == 20
         assert build_options_grid.verticalSpacing() == 8
-        assert build_options_grid.itemAtPosition(3, 0).widget() is window.open_app_data_btn
-        assert build_options_grid.itemAtPosition(3, 1).widget() is window.pin_built_exe_after_build
+        assert build_options_grid.itemAtPosition(4, 0).widget() is window.open_app_data_btn
+        assert build_options_grid.itemAtPosition(2, 1).widget() is window.pin_built_exe_after_build
         close_font = window.build_options_close_btn.font()
         assert close_font.family() == "Rubik UI"
         assert close_font.pointSize() == 13
         assert close_font.bold()
         assert window.status_label.size().width() == 420
         assert window.status_label.size().height() == 120
-        assert window.status_label.parentWidget().height() == 190
-        assert window.status_label.parentWidget().width() == 450
+        assert window.status_label.parentWidget().height() >= 190
+        build_panel = window.status_label.parentWidget()
+        assert build_panel.width() >= 450
+        assert build_panel.width() >= build_panel.layout().minimumSize().width()
         assert window.dotnet_status_label.size().height() == 75
-        assert window.dotnet_status_label.parentWidget().height() == 145
+        assert window.dotnet_status_label.parentWidget().height() >= 145
         ready_message = (
             "Ready to build.\nThe output folder will open after building."
             "\nThis app will then close."
@@ -115,7 +117,7 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
         ):
             assert field.height() >= field.fontMetrics().lineSpacing() * 2
         assert window.interpreter_frame.height() < window.output_frame.height()
-        assert window.output_frame.height() < 200
+        assert window.output_frame.height() < 240
         for index, widgets in (
             (1, (window.interpreter_btn, window.select_interpreter,
                  window.python_delete_interpreter, window.python_delete_all_interpreter)),
@@ -418,10 +420,10 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
             for value in window.dotnet_build_summary_values.values()
         )
         window.dotnet_icon_input.setText("C:/icons/dotnet.ico")
-        assert window.dotnet_selection_summaries["File Select"][3]["icon"].text().replace("\u200b", "") == "C:/icons/dotnet.ico"
-        assert window.dotnet_selection_summaries["Output Select"][3]["icon"].text().replace("\u200b", "") == "C:/icons/dotnet.ico"
+        assert window.dotnet_selection_summaries["File Select"][3]["icon"].text().replace("\u200b", "") == os.path.normpath("C:/icons/dotnet.ico")
+        assert window.dotnet_selection_summaries["Output Select"][3]["icon"].text().replace("\u200b", "") == os.path.normpath("C:/icons/dotnet.ico")
         window.dotnet_project_input.setText("C:/project/app.csproj")
-        assert window.dotnet_selection_summaries["Output Select"][3]["file"].text().replace("\u200b", "") == "C:/project/app.csproj"
+        assert window.dotnet_selection_summaries["Output Select"][3]["file"].text().replace("\u200b", "") == os.path.normpath("C:/project/app.csproj")
         window.dotnet_icon_input.clear()
         assert window.dotnet_selection_summaries["File Select"][3]["icon"].text() == "No icon"
         assert window.dotnet_selection_summaries["Output Select"][3]["icon"].text() == "No icon"

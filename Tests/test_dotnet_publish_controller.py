@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from pathlib import Path
 from datetime import datetime
 import pytest
 from PySide6.QtCore import Qt
@@ -230,6 +231,9 @@ class FakeWorker:
         self.finished = FakeSignal()
         self.cancel_requested = SimpleNamespace(set=lambda: None)
         self.commands.append((clean, publish, log_path))
+        target = Path(publish[publish.index("-o") + 1])
+        target.mkdir(parents=True, exist_ok=True)
+        (target / (target.name + ".exe")).write_bytes(b"MZfixture")
 
     def moveToThread(self, _thread):
         pass
@@ -276,9 +280,10 @@ def test_dotnet_build_all_publishes_each_variant_in_order(
         assert name == dotnet_output_name("Tool", date_format, datetime(2026, 5, 19, 12, 34))
         assert clean[-1] == f"-p:AssemblyName={name}"
         assert f"-p:AssemblyName={name}" in publish
-        assert publish[publish.index("-o") + 1] == str(tmp_path / name)
-        assert log_path == str(tmp_path / f"DOTNET_PUBLISH_DEBUG_{name}.log")
-        (tmp_path / name / f"{name}.exe").write_bytes(b"published")
+        assert Path(publish[publish.index("-o") + 1]) == controller._publication.staged
+        assert Path(log_path).parent == tmp_path
+        assert Path(log_path).name.startswith(f"DOTNET_PUBLISH_DEBUG_{name}_")
+        (controller._publication.staged / f"{name}.exe").write_bytes(b"published")
         controller._on_publish_finished(0, "")
         if index < len(sequence) - 1:
             assert controller.app.building is True
@@ -542,13 +547,13 @@ def test_validation_accepts_complete_sdk_project(tmp_path):
     assert controller.output_path().endswith("Tool")
 
 
-def test_validation_requires_one_dotnet_publish_option(tmp_path):
+def test_validation_accepts_framework_dependent_folder_output(tmp_path):
     controller, _ = make_controller(tmp_path)
     controller.app.dotnet_self_contained.checked = False
     controller.app.dotnet_single_file.checked = False
     controller.app.dotnet_trim.checked = False
 
-    assert controller.validation_error() == "Select one .NET publish option."
+    assert controller.validation_error() == ""
 
 
 def test_publish_button_uses_readiness_colours(tmp_path):
@@ -775,9 +780,14 @@ def test_publish_failure_remains_visible_after_controls_refresh(tmp_path):
     controller.app.build_process = object()
 
     controller._on_publish_finished(1, "SDK publish failed")
+    controller.refresh_ui()
 
     assert controller.app.dotnet_status_label.text == "SDK publish failed"
     assert qcolor_name(Colors.ERROR) in controller.app.dotnet_status_label.stylesheet
+
+    controller.app.dotnet_name_input.value = "Changed"
+    controller.refresh_ui()
+    assert controller.app.dotnet_status_label.text == "Ready to publish."
 
 
 def test_dotnet_status_text_stays_centered_when_replaced(tmp_path):

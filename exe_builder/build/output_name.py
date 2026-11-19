@@ -12,10 +12,10 @@ def output_folder_name(path):
 
 def executable_name_error(name):
     if not name:
-        return "Select an output folder with a usable name."
+        return "Enter an executable name or use an output folder with a usable name."
     reserved = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
-    if (name in {".", ".."} or name.endswith((" ", "."))
+    if (name in {".", ".."} or name.endswith((" ", ".")) or name.lower().endswith(".exe")
             or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
             or name.split(".")[0].upper() in reserved):
-        return "Output folder name contains invalid characters or is a reserved Windows filename."
+        return "Executable filename contains invalid characters, a reserved name, a path, or the .exe extension."
     return ""

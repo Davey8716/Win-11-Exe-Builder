@@ -3,6 +3,7 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QMessageBox
 from ..build.bundle_validation import validate_bundle_inputs
 from ..build.output_name import executable_name_error
+from ..build.output_publication import OutputPublication, project_data_snapshot, protect_source
 from ..build.external_python import external_python_environment
 from ..build.taskbar_pin import PIN_IMPLEMENTATION_VERSION, pin_executable
 from ..build.datetime_build_options import (
@@ -76,6 +77,8 @@ class BuildController(QObject):
     def __init__(self, app):
         super().__init__()
         self.app = app
+        if not hasattr(app, "current_build_paths"):
+            app.current_build_paths = []
         self._mass_datetime_active = False
         self._mass_datetime_queue = []
         self._mass_datetime_total = 0
@@ -94,6 +97,8 @@ class BuildController(QObject):
         self._python_output_target = ""
         self.build_thread = None
         self.worker = None
+        self._publication = None
+        self._run_snapshot = None
         self._pin_lowered_window = None
 
         self.build_complete_signal.connect(self._on_build_complete_ui)
@@ -324,6 +329,12 @@ class BuildController(QObject):
     def _abort_current_build(self, message):
         app = self.app
         self._discard_pending_self_update()
+        if self._publication is not None:
+            self._publication.cleanup()
+            self._publication = None
+        workflow = getattr(app, "workflow_controller", None)
+        if workflow is not None:
+            workflow.finished("python", False)
         app.build_cancellation.abort_build(message)
         self.stop_eta()
         app.building = False
@@ -367,19 +378,24 @@ class BuildController(QObject):
         if self._mass_datetime_active:
             self._finish_mass_datetime_build()
 
-        if not self._self_update_launched:
-            self._discard_pending_self_update()
-
         thread = getattr(self, "build_thread", None)
+        stopped = True
         if thread is not None:
             try:
                 is_running = thread.isRunning() if hasattr(thread, "isRunning") else True
                 if is_running:
                     thread.quit()
                     if hasattr(thread, "wait"):
-                        thread.wait(timeout_ms)
+                        stopped = thread.wait(timeout_ms)
             except RuntimeError:
                 pass
+
+        if stopped:
+            if not self._self_update_launched:
+                self._discard_pending_self_update()
+            if self._publication is not None:
+                self._publication.cleanup()
+                self._publication = None
 
         app.building = False
         app.build_process = None
@@ -1184,6 +1200,9 @@ class BuildController(QObject):
             return False
 
     def _present_successful_build_outputs(self, output_dir=None, completed_output=None):
+        workflow = getattr(self.app, "workflow_controller", None)
+        if workflow is not None and workflow.suppress_post_build():
+            return
         output_dir = os.path.normpath(
             output_dir if output_dir is not None else getattr(self.app, "output_path", "") or ""
         )
@@ -1212,6 +1231,9 @@ class BuildController(QObject):
         self._maybe_open_output_directory_on_success(target)
 
     def _present_successful_mass_datetime_outputs(self):
+        workflow = getattr(self.app, "workflow_controller", None)
+        if workflow is not None and workflow.suppress_post_build():
+            return
         output_dir = os.path.normpath(getattr(self.app, "output_path", "") or "")
         if not output_dir or not os.path.isdir(output_dir):
             return
@@ -1227,6 +1249,9 @@ class BuildController(QObject):
 
     def _run_success_post_build_action(self):
         app = self.app
+        workflow = getattr(app, "workflow_controller", None)
+        if workflow is not None and workflow.finished(getattr(app, "build_mode", "python"), True):
+            return
         if self._create_desktop_shortcut_on_success():
             return
         self._finish_success_post_build_action()
@@ -1428,6 +1453,15 @@ class BuildController(QObject):
     def build_exe(self, app=None):
         app = self.app
 
+        if getattr(app, "building", False):
+            cancellation = getattr(app, "build_cancellation", None)
+            if cancellation is not None:
+                cancellation.cancel_build()
+            return
+        workflow = getattr(app, "workflow_controller", None)
+        if workflow is not None and not self._mass_datetime_active:
+            workflow.begin_run("python")
+
         datetime_dropdown_data = self._datetime_dropdown_data()
 
         if not self._mass_datetime_active and not app.build_process:
@@ -1448,6 +1482,7 @@ class BuildController(QObject):
             return
 
         app.building = True
+        app.build_cancel_event = threading.Event()
         app._eta_running = True
 
         # ==================================================
@@ -1628,15 +1663,26 @@ class BuildController(QObject):
             parts.append(self._get_python_version_suffix())
 
         final_exe_name = "_".join(parts)
+        self._run_snapshot = (script, exe_name, icon)
 
         build_root = os.path.join(outdir, "build")
         build_path = os.path.join(build_root, final_exe_name)
         spec_path = os.path.join(outdir, "spec", final_exe_name)
         target_dir = os.path.join(outdir, final_exe_name)
+        try:
+            protect_source(target_dir, entry_point)
+        except OSError as exc:
+            self._abort_current_build(str(exc))
+            return
         self_update_plan = None
         dist_path = outdir
 
         if is_frozen_self_target(target_dir):
+            if workflow is not None and workflow.suppress_post_build():
+                self._abort_current_build(
+                    "To create an installer for this running builder, select a different output folder first."
+                )
+                return
             self_update_plan = create_self_update_plan(
                 target_dir,
                 final_exe_name + ".exe",
@@ -1646,6 +1692,16 @@ class BuildController(QObject):
             dist_path = self_update_plan.staging_root
 
         self._active_self_update_plan = self_update_plan
+        if self_update_plan is None:
+            try:
+                self._publication = OutputPublication.create(target_dir)
+            except OSError as exc:
+                self._abort_current_build(str(exc))
+                return
+            dist_path = str(self._publication.dist)
+            build_root = str(self._publication.root / "work")
+            build_path = os.path.join(build_root, final_exe_name)
+            spec_path = str(self._publication.root / "spec")
 
         expected_exe_path = _expected_pyinstaller_exe_path(
             build_root,
@@ -1662,10 +1718,10 @@ class BuildController(QObject):
             return
 
         output_cleanup_path = (
-            self_update_plan.staging_root if self_update_plan else target_dir
+            self_update_plan.staging_root if self_update_plan else str(self._publication.root)
         )
         try:
-            for stale_path in (output_cleanup_path, build_path, spec_path):
+            for stale_path in ((output_cleanup_path, build_path, spec_path) if self_update_plan else ()):
                 if os.path.isdir(stale_path):
                     if (
                         not self_update_plan
@@ -1715,8 +1771,7 @@ class BuildController(QObject):
                 for name in default_collect_all
                 if name not in excluded_modules
             ),
-            "--windowed",
-            "--noconsole",
+            *(["--windowed", "--noconsole"] if getattr(app, "console_mode", "windowed") == "windowed" else ["--console"]),
             "--hidden-import=pynput",
             "--hidden-import=win32gui",
             "--hidden-import=win32con",
@@ -1758,11 +1813,11 @@ class BuildController(QObject):
 
         cmd.append(entry_point)
 
-        app.current_build_paths = [
+        app.current_temporary_paths = [
             output_cleanup_path,
-            build_path,
-            spec_path,
         ]
+        if self_update_plan is not None:
+            app.current_build_paths = [output_cleanup_path, build_path, spec_path]
         self._active_python_output_target = target_dir
 
         # ==================================================
@@ -1775,6 +1830,9 @@ class BuildController(QObject):
 
         self.build_thread = QThread()
         self.worker = BuildWorker(app, cmd)
+        self.worker.publication = self._publication
+        self.worker.project_root = project_root
+        self.worker.output_folder = outdir
 
         self.worker.moveToThread(self.build_thread)
 
@@ -1794,6 +1852,26 @@ class BuildController(QObject):
 
     def _on_build_complete_ui(self, ret, out, err):
         app = self.app
+        cancelled = bool(getattr(app, "build_cancel_event", None) and app.build_cancel_event.is_set())
+        publication = self._publication
+        self._publication = None
+        if publication is not None:
+            try:
+                if ret == 0 and not cancelled and not getattr(app, "_is_closing", False):
+                    publication.publish(lambda backup: clear_output_folder_icon_metadata(
+                        backup, original_folder=publication.target))
+                    app.current_build_paths = [str(publication.target)]
+                else:
+                    publication.cleanup()
+            except OSError as exc:
+                ret, err = -1, str(exc)
+                try:
+                    with open(app.debug_log_path, "a", encoding="utf-8") as log:
+                        _write_debug_log_section(log, "Output publication failed", [err])
+                except OSError:
+                    pass
+                publication.cleanup()
+        app.current_temporary_paths = []
         if getattr(app, "_is_closing", False):
             self.stop_eta()
             app.building = False
@@ -1825,8 +1903,16 @@ class BuildController(QObject):
         mass_completed_successfully = False
 
         if ret == 0:
+            if cancelled:
+                ret = -1
+                err = "Build cancelled. Previous output is preserved."
+        if ret == 0:
             if self._is_complete_python_output(completed_output):
                 self._set_current_python_output(completed_output)
+                workflow = getattr(app, "workflow_controller", None)
+                if workflow is not None and self._run_snapshot and active_self_update is None:
+                    source, name, icon = self._run_snapshot
+                    workflow.record("python", source, name, completed_output, icon)
             app.last_build_seconds = int(time.time() - app.build_start_time)
             if mass_active:
                 self._remember_mass_datetime_output_group()
@@ -1835,7 +1921,11 @@ class BuildController(QObject):
                 self.stop_eta()
                 app.building = False
                 app.build_process = None
-                QTimer.singleShot(0, self._run_next_mass_datetime_build)
+                thread = self.build_thread
+                if thread is not None and getattr(thread, "isRunning", lambda: False)():
+                    thread.finished.connect(self._run_next_mass_datetime_build)
+                else:
+                    QTimer.singleShot(0, self._run_next_mass_datetime_build)
                 return
 
             if mass_active:
@@ -1856,7 +1946,10 @@ class BuildController(QObject):
                 self._finish_mass_datetime_build()
                 msg = f"Mass build failed on {failed_label}. See debug log."
             else:
-                msg = "Build failed. See debug log."
+                msg = "Build cancelled. Previous output is preserved." if cancelled else (err or "Build failed. See debug log.")
+            workflow = getattr(app, "workflow_controller", None)
+            if workflow is not None:
+                workflow.finished("python", False)
             app.status_label.setStyleSheet(status_text_style(Colors.ERROR, border_width=1))
 
         self.stop_eta()
@@ -1879,7 +1972,8 @@ class BuildController(QObject):
                 self._present_successful_build_outputs(completed_output=completed_output)
                 if (getattr(app, "pin_built_exe_after_build_enabled", False)
                         and getattr(app, "build_mode", "python") == "python"
-                        and not self._is_desktop_output_path(getattr(app, "output_path", ""))):
+                        and not self._is_desktop_output_path(getattr(app, "output_path", ""))
+                        and not (getattr(app, "workflow_controller", None) and app.workflow_controller.suppress_post_build())):
                     self._start_pin_attempt(completed_output)
                     return
             app.state_ctrl.save_state()
@@ -2007,9 +2101,21 @@ class BuildWorker(QObject):
         super().__init__()
         self.app = app
         self.cmd = cmd
+        self.cancel_requested = getattr(app, "build_cancel_event", threading.Event())
 
     def run(self):
         try:
+            if self.cancel_requested.is_set():
+                self.finished.emit(-1, "", "Build cancelled.")
+                return
+            publication = getattr(self, "publication", None)
+            if publication is not None and getattr(self, "project_root", None):
+                data_root = project_data_snapshot(self.project_root, publication, self.output_folder)
+                original = f"--add-data={self.project_root}{os.pathsep}."
+                self.cmd = [f"--add-data={data_root}{os.pathsep}." if arg == original else arg for arg in self.cmd]
+                if self.cancel_requested.is_set():
+                    self.finished.emit(-1, "", "Build cancelled.")
+                    return
             with open(self.app.debug_log_path, "a", encoding="utf-8") as f:
                 _write_debug_log_section(
                     f,
@@ -2037,6 +2143,14 @@ class BuildWorker(QObject):
                         creationflags=CREATE_NO_WINDOW
                     )
                 self.app.build_process = proc
+                if self.cancel_requested.is_set():
+                    try:
+                        import psutil
+                        for child in psutil.Process(proc.pid).children(recursive=True):
+                            child.kill()
+                        proc.kill()
+                    except (OSError, psutil.Error):
+                        pass
                 ret = proc.wait()
             out, err = "", ""
 

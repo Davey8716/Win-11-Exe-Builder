@@ -29,6 +29,7 @@ def panel(tmp_path):
     host.python_entry_input = QLineEdit(sys.executable)
     host.python_entry_input.textChanged.connect(lambda text: setattr(host, "python_interpreter_path", text))
     widget = InstallerPanel(host, PresetStore(tmp_path / "presets"))
+    widget.compiler_page.python_input.setText(sys.executable)
     widget.resize(850, 866)
     wait_validation(widget)
     yield widget
@@ -268,13 +269,13 @@ def test_python_selection_invalidates_readiness_and_updates_summary(panel, tmp_p
     populate(panel, tmp_path)
     assert panel.finish_page.build_button.isEnabled()
     assert sys.executable in panel.compiler_page.python_label.text()
-    panel.host.python_entry_input.clear()
+    panel.compiler_page.python_input.clear()
     assert panel._validation_pending
     assert not panel.finish_page.build_button.isEnabled()
     panel.refresh()
     wait_validation(panel)
     assert "Select a Python interpreter" in panel.build_error()
-    panel.host.python_entry_input.setText(sys.executable)
+    panel.compiler_page.python_input.setText(sys.executable)
     panel.refresh()
     wait_validation(panel)
     panel.nav.setCurrentRow(9)

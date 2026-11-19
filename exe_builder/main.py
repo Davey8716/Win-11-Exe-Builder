@@ -10,6 +10,7 @@ if __package__ in (None, ""):
 
 from ctypes import wintypes
 from exe_builder.build.output_name import output_folder_name, executable_name_error
+from exe_builder.build.build_settings import normalize_setup, settings_are_valid
 from exe_builder.controllers.build_controller import BuildController
 from exe_builder.controllers.dotnet_publish_controller import (
     DotnetPublishController,
@@ -207,6 +208,9 @@ class EXEBuilderApp(QWidget):
         self.entry_script = None
         self.project_root = None
         self.exe_name_user_modified = False
+        self.name_mode = "folder"
+        self.dotnet_name_mode = "folder"
+        self.console_mode = "windowed"
         
         self.json_import_controller =JsonImportController(self)
         self.recent_controller = RecentController(self)
@@ -1341,10 +1345,15 @@ class EXEBuilderApp(QWidget):
         self._install_python_sidebar(python_frame, build_title_frame, build_frame)
         self._install_installer_mode()
 
+        from exe_builder.controllers.workflow_controller import WorkflowController
+        self.workflow_controller = WorkflowController(self)
+
         attach_tooltips(self)
         attach_path_hovers(self)
         self._loading_state = False
         self.state_ctrl.load_state()
+        self.installer_panel.initialize_interpreter(seed=False)
+        self.workflow_controller.restore_controls()
         self._connect_python_progression()
         self._update_dotnet_selection_summaries()
         self.dotnet_publish_controller.populate_recents("project")
@@ -1480,7 +1489,9 @@ class EXEBuilderApp(QWidget):
             page = QWidget()
             layout = QVBoxLayout(page)
             layout.setContentsMargins(28, 28, 28, 20)
-            layout.setSpacing(16 if label == "Build" else 12)
+            layout.setSpacing(6 if label == "Build" else 12)
+            if label == "Build":
+                layout.setContentsMargins(28, 14, 28, 8)
             if label in self.python_selection_summaries:
                 summary_title, summary_frame, _labels, _values = self.python_selection_summaries[label]
                 layout.addWidget(summary_title, alignment=Qt.AlignHCenter)
@@ -1675,6 +1686,7 @@ class EXEBuilderApp(QWidget):
             ("name", "EXE name"),
             ("python_version", "Python version appended"),
             ("datetime", "Date/time appended"),
+            ("application_type", "Application type"),
         ):
             row = QHBoxLayout()
             row.setContentsMargins(0, 0, 0, 0)
@@ -1738,6 +1750,7 @@ class EXEBuilderApp(QWidget):
                 else "Not appended"
             ),
             "datetime": self._python_datetime_summary_text(),
+            "application_type": self.console_mode.capitalize(),
         }
         for key, text in values.items():
             widget = self.build_summary_values[key]
@@ -1772,6 +1785,8 @@ class EXEBuilderApp(QWidget):
             "name": self.exe_name_input.text().strip(),
             "datetime_format": self.date_time_dropdown.currentData(),
             "append_py_version": self.appened_py_version.isChecked(),
+            "name_mode": self.name_mode,
+            "console_mode": self.console_mode,
         }
 
     @staticmethod
@@ -1780,7 +1795,8 @@ class EXEBuilderApp(QWidget):
             isinstance(setup, dict)
             and all(isinstance(setup.get(key), str) for key in
                     ("interpreter", "icon", "script", "output", "name"))
-            and not executable_name_error(output_folder_name(setup["output"]))
+            and settings_are_valid(setup, "python")
+            and not executable_name_error(normalize_setup(setup, "python")["name"])
             and os.path.isfile(setup["interpreter"])
             and os.path.isfile(setup["script"])
             and os.path.isdir(setup["output"])
@@ -1892,6 +1908,9 @@ class EXEBuilderApp(QWidget):
     def _portable_saved_setup_is_valid(mode, setup):
         if not isinstance(setup, dict):
             return False
+        setup = normalize_setup(setup, mode)
+        if not settings_are_valid(setup, mode):
+            return False
         if mode == "python":
             return (
                 all(isinstance(setup.get(key), str) for key in
@@ -1905,7 +1924,6 @@ class EXEBuilderApp(QWidget):
             all(isinstance(setup.get(key), str) for key in
                 ("project", "output", "icon", "name", "runtime"))
             and all(isinstance(setup.get(key), bool) for key in option_keys)
-            and sum(setup[key] for key in option_keys) == 1
             and (setup.get("datetime_format") is None
                  or isinstance(setup.get("datetime_format"), str))
         )
@@ -1975,7 +1993,7 @@ class EXEBuilderApp(QWidget):
         ]
         payload = {
             "format": "win11-exe-builder-saved-setups",
-            "version": 1,
+            "version": 2,
             "builder": mode,
             "saved_setups": setups,
         }
@@ -2013,7 +2031,7 @@ class EXEBuilderApp(QWidget):
                 mode, "That file is not a saved-setups backup.", Colors.ERROR
             )
             return
-        if payload.get("version") != 1 or payload.get("builder") != mode:
+        if payload.get("version") not in (1, 2) or payload.get("builder") != mode:
             message = "That backup is for a different builder."
             self._set_saved_setup_backup_status(mode, message, Colors.ERROR)
             self._schedule_saved_setup_backup_status_reset(mode, message, 5000)
@@ -2032,8 +2050,8 @@ class EXEBuilderApp(QWidget):
             setup for setup in self._saved_setup_collection(mode)
             if self._portable_saved_setup_is_valid(mode, setup)
         ]
-        for setup in [*imported, *existing]:
-            setup["name"] = output_folder_name(setup["output"])
+        imported = [normalize_setup(setup, mode) for setup in imported]
+        existing = [normalize_setup(setup, mode) for setup in existing]
         merged = []
         for setup in [*imported, *existing]:
             if setup not in merged:
@@ -2166,6 +2184,7 @@ class EXEBuilderApp(QWidget):
             ("name", "EXE name"),
             ("runtime", "Runtime"),
             ("datetime", "Date/time append type"),
+            ("publish_options", "Publish options"),
         ):
             row = QHBoxLayout()
             row.setContentsMargins(0, 0, 0, 0)
@@ -2208,6 +2227,11 @@ class EXEBuilderApp(QWidget):
             "name": self.dotnet_name_input.text().strip() or "Not named",
             "runtime": self.dotnet_runtime_combo.currentText() or "Not selected",
             "datetime": self.dotnet_date_time_dropdown.currentText(),
+            "publish_options": ", ".join(label for label, checked in (
+                ("Self-contained" if self.dotnet_self_contained.isChecked() else "Framework-dependent", True),
+                ("Single file", self.dotnet_single_file.isChecked()),
+                ("Trim", self.dotnet_trim.isChecked()),
+            ) if checked),
         }
         for key, text in values.items():
             color = Colors.TEXT_LIGHT
@@ -2229,6 +2253,7 @@ class EXEBuilderApp(QWidget):
         return {
             **values,
             "datetime_format": self.dotnet_publish_controller.selected_datetime_format(),
+            "name_mode": self.dotnet_name_mode,
         }
 
     def _dotnet_build_setup_is_available(self, setup):
@@ -2244,7 +2269,8 @@ class EXEBuilderApp(QWidget):
             return False
         if not all(isinstance(setup.get(key), bool) for key in option_keys):
             return False
-        if sum(setup[key] for key in option_keys) != 1:
+        setup = normalize_setup(setup, "dotnet")
+        if not settings_are_valid(setup, "dotnet"):
             return False
 
         original_setup = self._current_dotnet_build_setup()
@@ -2264,7 +2290,7 @@ class EXEBuilderApp(QWidget):
             self.dotnet_project_input.set_display_path(setup["project"])
             self.dotnet_output_input.set_display_path(setup["output"])
             self.dotnet_icon_input.set_display_path(setup["icon"])
-            self.dotnet_name_input.setText(output_folder_name(setup["output"]))
+            self.dotnet_name_input.setText(setup["name"])
             runtime_index = self.dotnet_runtime_combo.findData(setup["runtime"])
             datetime_index = (
                 self.dotnet_date_time_dropdown.findText(NO_DATETIME_LABEL)
@@ -2288,7 +2314,10 @@ class EXEBuilderApp(QWidget):
         self.dotnet_project_input.set_display_path(setup["project"])
         self.dotnet_output_input.set_display_path(setup["output"])
         self.dotnet_icon_input.set_display_path(setup["icon"])
-        self.dotnet_name_input.setText(output_folder_name(setup["output"]))
+        self.dotnet_name_mode = setup.get("name_mode", "folder")
+        self.dotnet_name_input.setText(normalize_setup(setup, "dotnet")["name"])
+        if hasattr(self, "workflow_controller"):
+            self.workflow_controller.restore_controls()
         self.dotnet_runtime_combo.setCurrentIndex(
             self.dotnet_runtime_combo.findData(setup["runtime"])
         )
@@ -2419,14 +2448,7 @@ class EXEBuilderApp(QWidget):
         previous = [(field, field.blockSignals(True)) for field in fields]
         try:
             self._restore_dotnet_build_setup_fields(setup)
-            selected = next(
-                checkbox for key, checkbox in (
-                    ("self_contained", self.dotnet_self_contained),
-                    ("single_file", self.dotnet_single_file),
-                    ("trim", self.dotnet_trim),
-                ) if setup[key]
-            )
-            self._sync_dotnet_publish_options(selected)
+            self._sync_dotnet_publish_options()
         finally:
             for field, blocked in previous:
                 field.blockSignals(blocked)
@@ -2495,7 +2517,7 @@ class EXEBuilderApp(QWidget):
             (self.icon_path_input, setup["icon"]),
             (self.script_path_input, setup["script"]),
             (self.output_path_input, setup["output"]),
-            (self.exe_name_input, output_folder_name(setup["output"])),
+            (self.exe_name_input, normalize_setup(setup, "python")["name"]),
         )
         widgets = [field for field, _value in fields]
         widgets.extend((self.date_time_dropdown, self.appened_py_version))
@@ -2513,7 +2535,10 @@ class EXEBuilderApp(QWidget):
             self.script_path = self.entry_script = setup["script"]
             self.project_root = os.path.dirname(setup["script"])
             self.output_path = setup["output"]
-            self.exe_name = output_folder_name(setup["output"])
+            self.exe_name = normalize_setup(setup, "python")["name"]
+            self.name_mode = setup.get("name_mode", "folder")
+            self.console_mode = setup.get("console_mode", "windowed")
+            self.workflow_controller.restore_controls()
             self.interpreter_user_cleared = self.icon_user_cleared = False
             self.script_user_cleared = self.exe_name_user_modified = False
             self.datetime_format = setup.get("datetime_format")
@@ -3276,6 +3301,7 @@ class EXEBuilderApp(QWidget):
         runtime_row = QHBoxLayout()
         self.dotnet_runtime_label = QLabel("Target runtime")
         self.dotnet_runtime_label.setFont(QFont("Rubik UI", 11, QFont.Bold))
+        self.dotnet_runtime_label.setStyleSheet("color: white;")
         self.dotnet_runtime_label.setMinimumWidth(
             self.dotnet_runtime_label.sizeHint().width()
         )
@@ -3449,7 +3475,9 @@ class EXEBuilderApp(QWidget):
             page = QWidget()
             layout = QVBoxLayout(page)
             layout.setContentsMargins(28, 28, 28, 20)
-            layout.setSpacing(16 if label == "Build" else 12)
+            layout.setSpacing(6 if label == "Build" else 12)
+            if label == "Build":
+                layout.setContentsMargins(28, 14, 28, 8)
             if label in self.dotnet_selection_summaries:
                 summary_title, summary_frame, _labels, _values = self.dotnet_selection_summaries[label]
                 layout.addWidget(summary_title, alignment=Qt.AlignHCenter)
@@ -3611,6 +3639,8 @@ class EXEBuilderApp(QWidget):
     def _set_build_mode(self, mode, save=True):
         if mode not in {"python", "dotnet", "installer"} or getattr(self, "building", False):
             return
+        if mode == "installer" and not self.installer_panel._interpreter_initialized:
+            self.installer_panel.initialize_interpreter()
         self.build_mode = mode
         self.build_mode_stack.setCurrentIndex({"python": 0, "dotnet": 1, "installer": 2}[mode])
         self._place_build_options_button(mode)
@@ -3634,11 +3664,13 @@ class EXEBuilderApp(QWidget):
 
     def _sync_python_output_name(self, path):
         self.output_path = path
-        self.exe_name = output_folder_name(path)
-        self.exe_name_input.setText(self.exe_name)
+        if self.name_mode == "folder":
+            self.exe_name = output_folder_name(path)
+            self.exe_name_input.setText(self.exe_name)
 
     def _sync_dotnet_output_name(self, path):
-        self.dotnet_name_input.setText(output_folder_name(path))
+        if self.dotnet_name_mode == "folder":
+            self.dotnet_name_input.setText(output_folder_name(path))
 
     def _on_dotnet_settings_changed(self, *_args):
         self.ui_handlers.disable_run_built_app_for_mass_datetime_selection(
@@ -3654,34 +3686,30 @@ class EXEBuilderApp(QWidget):
             self.state_ctrl.save_csharp_state()
 
     def _on_dotnet_publish_option_toggled(self, selected, checked):
-        """Apply a publish-option choice, allowing an intentionally empty state."""
+        if selected is self.dotnet_self_contained and not checked:
+            self.dotnet_trim.setChecked(False)
         self._sync_dotnet_publish_options(selected if checked else None)
         self._on_dotnet_settings_changed()
 
     def _sync_dotnet_publish_options(self, selected=None):
-        """Keep publish options mutually exclusive without disabling alternatives."""
+        """Trimming requires self-contained output; single-file is independent."""
         options = (
             self.dotnet_self_contained,
             self.dotnet_single_file,
             self.dotnet_trim,
         )
-        if selected not in options:
-            selected = next((option for option in options if option.isChecked()), None)
-
-        for option in options:
-            signals_were_blocked = option.blockSignals(True)
-            option.setChecked(option is selected)
-            option.blockSignals(signals_were_blocked)
+        if self.dotnet_trim.isChecked():
+            previous = self.dotnet_self_contained.blockSignals(True)
+            self.dotnet_self_contained.setChecked(True)
+            self.dotnet_self_contained.blockSignals(previous)
 
         building = getattr(self, "building", False)
         for option in options:
             option.setEnabled(not building)
             if building:
                 style = build_disabled_checkbox()
-            elif selected is None:
-                style = required_selection_checkbox()
             else:
-                style = ""
+                style = "QCheckBox { color: white; }"
             option.setStyleSheet(style)
 
     def _start_output_folder_monitor(self):
@@ -4044,6 +4072,8 @@ class EXEBuilderApp(QWidget):
             installer.refresh_timer.stop()
             installer.validation.stop()
         self.ui_handlers.shutdown()
+        self.workflow_controller.timer.stop()
+        self.dotnet_publish_controller.shutdown()
         self.build_controller.shutdown()
         self.environment_sync_controller.shutdown()
         self.state_ctrl.save_all_state()

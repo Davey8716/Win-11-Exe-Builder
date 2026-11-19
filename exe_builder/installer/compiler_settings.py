@@ -2,7 +2,7 @@ from pathlib import Path, PureWindowsPath
 from .setup_config import windows_name
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtGui import QFont, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QVBoxLayout, QWidget,
@@ -28,10 +28,32 @@ class CompilerSettingsPage(QWidget):
         )
         intro.setWordWrap(True)
         layout.addWidget(intro)
-        self.python_label = QLabel("Build Python: select an interpreter in Python EXE Builder.")
+        self.python_label = QLabel("Choose a Python 3.11+ interpreter for installer compilation.")
         self.python_label.setWordWrap(True)
         self.python_label.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.python_label)
+        self.python_input = QLineEdit()
+        self.python_input.setReadOnly(True)
+        self.python_input.setPlaceholderText("No installer Python selected")
+        self.python_input.setMaximumWidth(450)
+        layout.addWidget(self.python_input)
+        python_actions = QHBoxLayout()
+        self.python_browse = QPushButton("Select Python…")
+        self.python_check = QPushButton("Check dependencies")
+        self.python_copy = QPushButton("Copy install command")
+        for button in (self.python_browse, self.python_check, self.python_copy):
+            button.setFont(QFont("Rubik UI", 10))
+            button.setFixedWidth(165)
+            button.setStyleSheet("QPushButton { font: bold 10pt 'Rubik UI', 'Segoe UI'; padding: 4px; }")
+            python_actions.addWidget(button)
+        python_actions.addStretch()
+        layout.addLayout(python_actions)
+        self.python_status = QLabel()
+        self.python_status.setWordWrap(True)
+        self.python_status.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.python_status)
+        self.python_browse.clicked.connect(self.browse_python)
+        self.python_copy.clicked.connect(self.copy_install_command)
         layout.addSpacing(6)
 
         self.output_folder_input = self.add_field(
@@ -95,6 +117,19 @@ class CompilerSettingsPage(QWidget):
         for field in (self.output_folder_input, self.filename_input, self.icon_input, self.password_input):
             field.textChanged.connect(self.update_validation)
         self.update_password_state()
+
+    def browse_python(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Select installer Python", "", "Python interpreter (python.exe)")
+        if path:
+            self.python_input.setText(path)
+
+    def copy_install_command(self):
+        from PySide6.QtWidgets import QApplication
+        python = self.python_input.text().strip()
+        if python:
+            quoted = python.replace("'", "''")
+            QApplication.clipboard().setText(f"& '{quoted}' -m pip install PySide6 PyInstaller cryptography")
+            self.python_status.setText("Install command copied. Run it in PowerShell, then check dependencies again.")
 
     def set_executable(self, executable):
         self._executable = executable.strip()

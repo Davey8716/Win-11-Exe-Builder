@@ -1,0 +1,238 @@
+import ctypes
+from datetime import datetime
+import json
+from pathlib import Path
+import sys
+
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from exe_builder.build.build_settings import normalize_setup
+from exe_builder.controllers.workflow_controller import BuildArtifact
+from exe_builder.installer.setup_config import SetupConfig
+
+
+@pytest.fixture
+def window(monkeypatch, tmp_path):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    from exe_builder.controllers.activation_controller import ActivationController
+    monkeypatch.setattr(ActivationController, "listen_for_activation", lambda self: None)
+    monkeypatch.setattr(ctypes, "GetLastError", lambda: 0)
+    from exe_builder.main import EXEBuilderApp
+    application = QApplication.instance() or QApplication([])
+    widget = EXEBuilderApp()
+    yield widget
+    widget.suppress_exit_dialogue_enabled = True
+    widget.close()
+    application.processEvents()
+
+
+def test_custom_names_survive_output_changes_state_and_setup_restore(window, tmp_path):
+    output = tmp_path / "Shared builds"
+    output.mkdir()
+    window.output_path_input.set_display_path(str(output))
+    window.python_automatic_name.setChecked(False)
+    window.exe_name_input.setText("MyApp")
+    window.workflow_controller.console_combo.setCurrentIndex(1)
+    another = tmp_path / "Another output"
+    another.mkdir()
+    window.output_path_input.set_display_path(str(another))
+    assert window.exe_name_input.text() == "MyApp"
+    assert not window.exe_name_input.isReadOnly()
+    window.state_ctrl.save_python_state()
+    data = json.loads(Path(window.state_ctrl.python_state_file_path()).read_text())
+    assert (data["last_exe_name"], data["name_mode"], data["console_mode"]) == ("MyApp", "custom", "console")
+    window.exe_name_input.blockSignals(True)
+    window.exe_name_input.setText("Other")
+    window.exe_name_input.blockSignals(False)
+    window.state_ctrl.load_state()
+    window.workflow_controller.restore_controls()
+    assert window.exe_name_input.text() == "MyApp"
+    assert window.console_mode == "console"
+    window.python_automatic_name.setChecked(True)
+    assert window.exe_name_input.text() == "Another output"
+
+
+def test_csharp_options_combine_and_all_off_means_framework_dependent(window):
+    window.dotnet_single_file.setChecked(True)
+    assert window.dotnet_self_contained.isChecked()
+    assert window.dotnet_single_file.isChecked()
+    window.dotnet_trim.setChecked(True)
+    window.dotnet_self_contained.setChecked(False)
+    assert not window.dotnet_trim.isChecked()
+    assert window.dotnet_single_file.isChecked()
+    window.dotnet_single_file.setChecked(False)
+    assert not any(c.isChecked() for c in (window.dotnet_self_contained, window.dotnet_single_file, window.dotnet_trim))
+    window.dotnet_trim.setChecked(True)
+    assert window.dotnet_self_contained.isChecked()
+    window.dotnet_single_file.setChecked(True)
+    window.state_ctrl.save_csharp_state()
+    data = json.loads(Path(window.state_ctrl.csharp_state_file_path()).read_text())
+    assert all(data[key] for key in ("self_contained", "single_file", "trim"))
+
+
+def test_legacy_settings_get_compatible_defaults():
+    assert normalize_setup({"output": "C:/Builds/App", "name": "Old"}, "python") == {
+        "output": "C:/Builds/App", "name": "App", "name_mode": "folder", "console_mode": "windowed"}
+    assert normalize_setup({"trim": True, "self_contained": False}, "dotnet")["self_contained"]
+
+
+def artifact(tmp_path, name="App"):
+    directory = tmp_path / name
+    directory.mkdir()
+    exe = directory / (name + ".exe")
+    exe.write_bytes(b"MZfixture")
+    (directory / "App.runtimeconfig.json").write_text("{}")
+    internal = directory / "_internal"
+    internal.mkdir()
+    (internal / "dependency.dll").write_bytes(b"dependency")
+    return BuildArtifact("python", "source.py", "Readable name", str(exe), str(directory), "", datetime.now())
+
+
+def test_installer_handoff_preserves_root_layout_and_reuses_metadata(window, tmp_path):
+    built = artifact(tmp_path)
+    panel = window.installer_panel
+    panel.info_page.name_input.setText("Existing product")
+    panel.info_page.version_input.setText("2.0")
+    panel.compiler_page.encrypt_files.setChecked(True)
+    panel.compiler_page.password_input.setText("secret")
+    panel.compiler_page.icon_input.setText("obsolete.ico")
+    window.workflow_controller.apply_artifact(built, "reuse")
+    config = SetupConfig.from_window(panel)
+    assert config.name == "Existing product"
+    assert config.version == "2.0"
+    assert config.password == "secret"
+    assert config.icon == ""
+    destinations = {destination for _, destination in config.collect_files()}
+    assert destinations == {"App.exe", "App.runtimeconfig.json", "_internal/dependency.dll"}
+    assert window.build_mode == "installer"
+    assert panel.pages.currentIndex() == 1
+
+
+def test_new_handoff_clears_old_metadata_and_does_not_save_preset(window, tmp_path):
+    built = artifact(tmp_path)
+    panel = window.installer_panel
+    panel.info_page.version_input.setText("9.0")
+    panel.compiler_page.encrypt_files.setChecked(True)
+    panel.compiler_page.password_input.setText("secret")
+    window.workflow_controller.apply_artifact(built, "new")
+    assert panel.info_page.name_input.text() == "Readable name"
+    assert panel.info_page.version_input.text() == ""
+    assert panel.compiler_page.password_input.text() == ""
+    assert panel.active_preset_id is None
+    assert panel.preset_store.list_presets()[0] == []
+
+
+def test_missing_handoff_does_not_mutate_installer(window, tmp_path):
+    built = artifact(tmp_path)
+    Path(built.executable).unlink()
+    window.installer_panel.info_page.name_input.setText("Keep")
+    with pytest.raises(ValueError, match="no longer exists"):
+        window.workflow_controller.apply_artifact(built, "new")
+    assert window.installer_panel.info_page.name_input.text() == "Keep"
+
+
+def test_installer_interpreter_is_independent_and_not_in_presets(window):
+    window.set_build_mode("installer")
+    panel = window.installer_panel
+    window.python_interpreter_path = "C:/Different/python.exe"
+    panel.compiler_page.python_input.setText(sys.executable)
+    config = SetupConfig.from_window(panel)
+    assert config.build_python == sys.executable
+    assert window.python_interpreter_path == "C:/Different/python.exe"
+    assert "build_python" not in config.manifest()
+    saved = json.loads(panel._interpreter_state_path.read_text())
+    assert saved["python_interpreter_path"] == sys.executable
+
+
+def test_cancelled_combined_action_keeps_existing_artifacts_and_does_not_handoff(window, tmp_path, monkeypatch):
+    built = artifact(tmp_path)
+    workflow = window.workflow_controller
+    workflow.artifacts["python"] = [built]
+    workflow.pending = ("python", "reuse")
+    transferred = []
+    monkeypatch.setattr(workflow, "handoff", lambda *args, **kwargs: transferred.append(args))
+    assert workflow.finished("python", False)
+    assert workflow.pending is None
+    assert not transferred
+    assert workflow.artifacts["python"] == [built]
+
+
+@pytest.mark.parametrize("mode", ["python", "dotnet"])
+def test_custom_saved_setups_and_v2_backups_round_trip(window, tmp_path, monkeypatch, mode):
+    from PySide6.QtWidgets import QFileDialog
+    output = tmp_path / "Shared output"
+    output.mkdir()
+    source = tmp_path / ("main.py" if mode == "python" else "App.csproj")
+    source.write_text("print('test')" if mode == "python" else '<Project Sdk="Microsoft.NET.Sdk"/>')
+    if mode == "python":
+        window.python_entry_input.set_display_path(sys.executable)
+        window.script_path_input.set_display_path(str(source))
+        window.output_path_input.set_display_path(str(output))
+        window.python_automatic_name.setChecked(False)
+        window.exe_name_input.setText("CustomApp")
+        window.workflow_controller.console_combo.setCurrentIndex(1)
+        window._save_current_build_setup()
+        setups = window.saved_build_setups
+        field = window.exe_name_input
+        dropdown = window.saved_build_setup_dropdown
+    else:
+        window.dotnet_project_input.set_display_path(str(source))
+        window.dotnet_output_input.set_display_path(str(output))
+        window.dotnet_automatic_name.setChecked(False)
+        window.dotnet_name_input.setText("CustomApp")
+        window.dotnet_single_file.setChecked(True)
+        window.dotnet_trim.setChecked(True)
+        window._save_current_dotnet_build_setup()
+        setups = window.saved_dotnet_build_setups
+        field = window.dotnet_name_input
+        dropdown = window.saved_dotnet_build_setup_dropdown
+    assert len(setups) == 1
+    assert setups[0]["name_mode"] == "custom"
+    field.setText("Changed")
+    dropdown.setCurrentIndex(1)
+    assert field.text() == "CustomApp"
+    backup = tmp_path / "backup.json"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args: (str(backup), ""))
+    window._export_saved_build_setups(mode)
+    payload = json.loads(backup.read_text())
+    assert payload["version"] == 2
+    assert payload["saved_setups"][0]["name"] == "CustomApp"
+    window._replace_saved_setup_collection(mode, [])
+    window._import_saved_build_setups(mode, str(backup))
+    assert window._saved_setup_collection(mode) == setups
+    if mode == "python":
+        assert window.console_mode == "console"
+    else:
+        assert all(setups[0][key] for key in ("self_contained", "single_file", "trim"))
+
+
+def test_installer_seeds_on_first_use_and_restores_its_own_interpreter(window):
+    assert not window.installer_panel._interpreter_initialized
+    window.python_interpreter_path = sys.executable
+    window.set_build_mode("installer")
+    assert window.installer_panel.compiler_page.python_input.text() == sys.executable
+    chosen = "C:/Independent/python.exe"
+    window.installer_panel.compiler_page.python_input.setText(chosen)
+    reopened = type(window)()
+    try:
+        assert reopened.installer_panel.compiler_page.python_input.text() == chosen
+        assert reopened.installer_panel._interpreter_initialized
+    finally:
+        reopened.suppress_exit_dialogue_enabled = True
+        reopened.close()
+
+
+def test_combined_action_cancel_does_not_compile(window, monkeypatch):
+    calls = []
+    monkeypatch.setattr(window.workflow_controller, "choose_action", lambda: None)
+    monkeypatch.setattr(window.build_controller, "build_exe", lambda: calls.append(True))
+    window.workflow_controller.start_combined("python")
+    assert not calls
+    assert window.workflow_controller.pending is None
+
+
+def test_portable_setup_validation_rejects_bad_new_fields_without_crashing(window):
+    assert not window._portable_saved_setup_is_valid("python", {"output": 123})
+    assert not window._portable_saved_setup_is_valid("python", {"console_mode": "invalid"})

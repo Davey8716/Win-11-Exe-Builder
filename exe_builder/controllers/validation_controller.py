@@ -544,7 +544,7 @@ class ValidationController:
         )
 
         set_btn(app.refresh_btn, not building and can_revert_name)
-        app.exe_name_input.setReadOnly(True)
+        app.exe_name_input.setReadOnly(building or getattr(app, "name_mode", "folder") == "folder")
 
         # -------------------------------
         # BUTTON COLOR: Python Interpreter

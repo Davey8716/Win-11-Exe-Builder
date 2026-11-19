@@ -1,4 +1,4 @@
-**Updated as of 2026-11-18 for the PySide6 QtWidgets Python, C#/.NET, and installer build workflows**
+**Updated as of 2026-11-19 for the PySide6 QtWidgets Python, C#/.NET, and installer build workflows**
 
 # Win 11 → EXE Builder
 
@@ -28,10 +28,24 @@ Valid sections show green frames and readiness wording. Build Setup is enabled o
 when the complete configuration and required build tools are ready.
 
 Select the application EXE manually and include its required supporting files and
-folders. For a PyInstaller folder build, include its `_internal` folder. Installer
-Builder does not automatically select output from the Python or C# modes.
+folders, or choose **Create Installer…** after a successful Python or C# build.
+The handoff includes the exact completed EXE and every supporting file and folder,
+including PyInstaller's `_internal` folder. Choose a new installer setup or reuse
+current installer settings, then review the wizard before building. For date/time
+batches, select the completed variant to package.
 
-Install dependencies using the Python interpreter selected in Python EXE Builder:
+**Build & Create Installer** and **Publish & Create Installer** collect this choice
+before compiling, keep the builder open, and open the installer draft after success.
+These actions suppress global post-build actions for that invocation. Ordinary
+builds continue to use the global preferences. No installer is built or run automatically.
+When creating an installer for the currently running builder itself, select a
+different build output folder so the running copy does not need to restart.
+
+Select the installer build interpreter directly in **Compiler Settings**. Its
+selection is independent of Python EXE Builder. On first installer use it starts
+with the current Python-mode interpreter, then remembers its own selection.
+Use **Check dependencies** to check it and **Copy install command** for a
+PowerShell command targeting that exact interpreter. Install dependencies using it:
 
 ```powershell
 & "C:\path\to\selected\python.exe" -m pip install -r requirements-installer.txt
@@ -39,7 +53,7 @@ Install dependencies using the Python interpreter selected in Python EXE Builder
 
 Replace the example path with the selected interpreter's full path.
 
-Installer builds use that selected interpreter (Python 3.11 or newer), including
+Installer builds use their selected interpreter (Python 3.11 or newer), including
 when running the packaged builder EXE. Compiler Settings shows its path and version.
 The builder checks PySide6, PyInstaller, and cryptography in that interpreter;
 the terminal's default Python is not used as a fallback. Rebuild older builder EXEs
@@ -86,8 +100,11 @@ Selection summaries on later tabs show the earlier choices: Python Icons shows t
 Choose **C# .NET Publish** from the build-mode toggle to publish an SDK-style
 `.csproj` using the installed .NET SDK. The builder publishes `Release` output
 to `<output folder>\<executable name>`. It supports `win-x64` and `win-arm64`
-targets. Choose one publish option: self-contained (the default), single-file,
-or trim.
+targets. **Self-contained** includes the .NET runtime and is the default. With it
+off, the recipient needs the matching .NET runtime. **Single file** is independent
+and can be combined with either deployment type. **Trim** enables Self-contained;
+turning Self-contained off clears Trim. With all three off, the app publishes as
+a framework-dependent folder.
 
 The executable name and optional `.ico` are passed as publish-time MSBuild
 properties; the selected project file is never changed. With **No Icon**, the
@@ -176,12 +193,30 @@ Practical rule:
 
 ## Output Naming and Multiple Builds
 
-The executable base name comes from the selected output folder name. The generated app folder and executable names include optional additions:
+The executable base name defaults to the selected output folder name. Turn off
+**Use output folder name** to enter a custom name without a path or `.exe`
+extension. Changing output folders then preserves that name. Both modes remember
+this choice in local state and saved setups. The generated app folder and executable names include optional additions:
 
 * The selected date/time format
 * The selected Python-version suffix
 
-If two builds produce the same final name in the same output folder, the later build can replace the earlier generated folder. Choose a date/time format with enough precision, enable the Python-version suffix when useful, or select a different output folder when you need separate outputs.
+If two builds produce the same final name in the same output folder, a successful
+later build replaces the earlier generated folder. Python and C# compile in a
+temporary folder and replace the application only after the expected EXE exists.
+Failure or cancellation preserves the last working output. If replacement fails
+because files are in use, close the running application and retry. If restoring
+a previous folder is blocked, the error reports its preserved backup location.
+Builds also reject destinations that would replace their source project folder.
+Date/time batch outputs are committed individually; completed variants survive
+failure or cancellation of a later variant.
+
+Choose a date/time format with enough precision, enable the Python-version suffix
+when useful, or select a different output folder when you need separate outputs.
+
+Python's **Application type** selector offers **Windowed** (the default) and
+**Console**. Choose Console for command-line tools or terminal diagnostics. This
+choice is remembered in saved setups; Python packaging remains a folder build.
 
 ---
 
@@ -269,6 +304,7 @@ The app stores the two workflows and global preferences separately:
 ```text
 python_exe_builder_state.json
 csharp_exe_builder_state.json
+installer_exe_builder_state.json
 exe_builder_preferences.json
 ```
 
@@ -280,6 +316,11 @@ use pip to download packages, and .NET publishing may restore packages over the
 network. Links in the app can also open external websites.
 
 For PyInstaller onedir output, the generated EXE and its `_internal` folder must remain together. The generated application can be moved as long as that output structure is preserved.
+
+Saved Python/C# setup backups now export version 2, including naming mode and the
+Python application type. Version 1 backups remain importable with automatic folder
+naming and Windowed defaults. Legacy Trim-only C# setups enable Self-contained.
+Installer interpreter paths stay in machine-local state, outside installer presets.
 
 ---
 
@@ -329,11 +370,10 @@ Use a compatible Python environment with the GUI runtime packages installed.
 
 ## Build Output
 
-For Python mode, PyInstaller creates output under the selected output folder:
-
-* `build`
-* `spec`
-* the final onedir app folder
+For Python mode, the selected output folder contains the completed onedir app
+folder and debug logs. Compiler work, spec files, and project-data snapshots are
+temporary and are removed after publication or cancellation. Existing legacy
+`build` and `spec` folders are left intact.
 
 The final onedir app folder contains the generated executable and its supporting files.
 Use Python mode's **Open Output Folder** button to open the latest complete app
@@ -378,14 +418,11 @@ EXE_BUILDER_DEBUG_<name>_<date_time>.log
 C#/.NET publish logs use the selected output folder and a name similar to:
 
 ```text
-DOTNET_PUBLISH_DEBUG_<generated name>.log
+DOTNET_PUBLISH_DEBUG_<generated name>_<attempt timestamp>.log
 ```
 
-The log is created alongside the generated build output as a sibling of:
-
-* `build`
-* `spec`
-* the final bundled app folder
+The log is created alongside the final bundled app folder and retained when a
+build fails or is cancelled.
 
 Debug logs are used for diagnostics and troubleshooting. Changing this behavior incorrectly may interfere with diagnostics or cause unexpected behavior.
 

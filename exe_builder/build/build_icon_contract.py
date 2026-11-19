@@ -29,13 +29,13 @@ def resolve_build_icon_contract(icon_path):
     return BuildIconContract(os.path.normpath(icon) if icon else "")
 
 
-def clear_output_folder_icon_metadata(output_folder):
+def clear_output_folder_icon_metadata(output_folder, *, original_folder=None):
     folder = Path(output_folder) if output_folder else None
     if folder is None or not folder.is_dir():
         return False
 
     removed = _remove_generated_folder_icon_files(folder)
-    removed = _remove_previous_cached_folder_icon(folder) or removed
+    removed = _remove_previous_cached_folder_icon(folder, original_folder=original_folder) or removed
     desktop_ini = folder / DESKTOP_INI_NAME
     if _is_generated_desktop_ini(desktop_ini):
         try:
@@ -49,7 +49,7 @@ def clear_output_folder_icon_metadata(output_folder):
     return removed
 
 
-def _generated_cached_icon_path_from_desktop_ini(folder):
+def _generated_cached_icon_path_from_desktop_ini(folder, original_folder=None):
     desktop_ini = folder / DESKTOP_INI_NAME
     if not _is_generated_desktop_ini(desktop_ini):
         return None
@@ -61,11 +61,12 @@ def _generated_cached_icon_path_from_desktop_ini(folder):
             value = line.split("=", 1)[1].split(",", 1)[0].strip()
             if not value:
                 return None
+            location = Path(original_folder) if original_folder is not None else folder
             path = Path(value)
             if not path.is_absolute():
-                path = folder / value.replace("\\", os.sep)
+                path = location / value.replace("\\", os.sep)
             path = path.resolve()
-            cache_dir = (folder.parent / FOLDER_ICON_CACHE_DIR_NAME).resolve()
+            cache_dir = (location.parent / FOLDER_ICON_CACHE_DIR_NAME).resolve()
             if path.parent == cache_dir and path.name.startswith(FOLDER_ICON_PREFIX):
                 return path
     except OSError:
@@ -74,8 +75,8 @@ def _generated_cached_icon_path_from_desktop_ini(folder):
     return None
 
 
-def _remove_previous_cached_folder_icon(folder):
-    cached_icon = _generated_cached_icon_path_from_desktop_ini(folder)
+def _remove_previous_cached_folder_icon(folder, original_folder=None):
+    cached_icon = _generated_cached_icon_path_from_desktop_ini(folder, original_folder)
     if cached_icon is None or not cached_icon.is_file():
         return False
 

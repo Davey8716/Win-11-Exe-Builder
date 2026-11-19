@@ -1,4 +1,5 @@
 from ..build.output_name import output_folder_name
+from ..build.build_settings import normalize_setup
 import json
 import os
 
@@ -103,10 +104,8 @@ class StateController:
         app.saved_dotnet_build_setups = (
             dotnet_saved_setups if isinstance(dotnet_saved_setups, list) else []
         )
-        for collection in (app.saved_build_setups, app.saved_dotnet_build_setups):
-            for setup in collection:
-                if isinstance(setup, dict) and isinstance(setup.get("output"), str):
-                    setup["name"] = output_folder_name(setup["output"])
+        app.saved_build_setups = [normalize_setup(setup, "python") for setup in app.saved_build_setups]
+        app.saved_dotnet_build_setups = [normalize_setup(setup, "dotnet") for setup in app.saved_dotnet_build_setups]
         blocked = []
         names = ("tooltips_checkbox", "suppress_exit_dialogue", "pin_built_exe_after_build", "create_desktop_shortcut_after_build", "script_path_input", "icon_path_input", "output_path_input", "exe_name_input", "python_entry_input", "appened_py_version", "dotnet_project_input", "dotnet_output_input", "dotnet_icon_input", "dotnet_name_input", "dotnet_runtime_combo", "dotnet_date_time_dropdown", "dotnet_self_contained", "dotnet_single_file", "dotnet_trim")
         for name in names:
@@ -127,7 +126,13 @@ class StateController:
             if app.last_non_desktop_output_dir:
                 app.last_output_dir = app.last_non_desktop_output_dir
             app.python_interpreter_path = norm(python_data.get("python_interpreter_path", "")); app.python_path = app.python_interpreter_path
-            app.exe_name = output_folder_name(app.output_path); app.append_datetime = python_data.get("append_datetime", False); app.datetime_format = python_data.get("datetime_format")
+            app.name_mode = python_data.get("name_mode", "folder")
+            app.console_mode = python_data.get("console_mode", "windowed")
+            if app.name_mode not in ("folder", "custom"):
+                app.name_mode = "folder"
+            if app.console_mode not in ("windowed", "console"):
+                app.console_mode = "windowed"
+            app.exe_name = (python_data.get("last_exe_name", "") if app.name_mode == "custom" else output_folder_name(app.output_path)); app.append_datetime = python_data.get("append_datetime", False); app.datetime_format = python_data.get("datetime_format")
             # The selected values must also remain available to the recent-item
             # lists. Those lists are populated immediately after state loading
             # and otherwise clear a valid selection that predates its recents.
@@ -153,6 +158,11 @@ class StateController:
                 if hasattr(app, field): getattr(getattr(app, field), method)(value)
             if hasattr(app, "dotnet_project_input"):
                 app.dotnet_project_input.set_display_path(norm(csharp_data.get("project_path", ""))); app.dotnet_output_input.set_display_path(norm(csharp_data.get("output_folder", ""))); app.dotnet_icon_input.set_display_path(norm(csharp_data.get("icon_path", ""))); app.dotnet_name_input.setText(output_folder_name(csharp_data.get("output_folder", "")))
+                app.dotnet_name_mode = csharp_data.get("name_mode", "folder")
+                if app.dotnet_name_mode not in ("folder", "custom"):
+                    app.dotnet_name_mode = "folder"
+                if app.dotnet_name_mode == "custom":
+                    app.dotnet_name_input.setText(csharp_data.get("executable_name", ""))
                 index = app.dotnet_runtime_combo.findData(csharp_data.get("runtime", "win-x64")); app.dotnet_runtime_combo.setCurrentIndex(index if index >= 0 else 0)
                 dropdown = getattr(app, "dotnet_date_time_dropdown", None)
                 if dropdown is not None:
@@ -165,6 +175,8 @@ class StateController:
                 option_keys = ("self_contained", "single_file", "trim")
                 first_use = not any(key in csharp_data for key in option_keys)
                 app.dotnet_self_contained.setChecked(csharp_data.get("self_contained", first_use)); app.dotnet_single_file.setChecked(csharp_data.get("single_file", False)); app.dotnet_trim.setChecked(csharp_data.get("trim", False))
+                if csharp_data.get("trim", False):
+                    app.dotnet_self_contained.setChecked(True)
                 sync_publish_options = getattr(app, "_sync_dotnet_publish_options", None)
                 if sync_publish_options is not None:
                     sync_publish_options()
@@ -216,13 +228,13 @@ class StateController:
         desktop = norm(os.path.join(os.path.expanduser("~"), "Desktop"))
         remembered = norm(getattr(app, "last_non_desktop_output_dir", "")) or (output if output and os.path.normcase(output) != os.path.normcase(desktop) else "")
         data = {"last_script_path": norm(app.script_path), "last_icon_path": norm(app.icon_path), "last_output_folder": output, "last_non_desktop_output_folder": remembered, "python_interpreter_path": norm(getattr(app, "python_interpreter_path", "")), "last_exe_name": app.exe_name, "recent_scripts": app.state_data.get("recent_scripts", existing.get("recent_scripts", [])), "recent_icons": app.state_data.get("recent_icons", existing.get("recent_icons", [])), "recent_interpreters": app.state_data.get("recent_interpreters", existing.get("recent_interpreters", [])), "saved_build_setups": getattr(app, "saved_build_setups", existing.get("saved_build_setups", [])), "env_sync_profiles": env.serialize_profiles() if env else app.state_data.get("env_sync_profiles", []), "last_build_seconds": app.last_build_seconds, "icon_user_cleared": getattr(app, "icon_user_cleared", False), "script_user_cleared": getattr(app, "script_user_cleared", False), "interpreter_user_cleared": getattr(app, "interpreter_user_cleared", False), "append_datetime": getattr(app, "append_datetime", False), "datetime_format": getattr(app, "datetime_format", None), "append_py_version": getattr(app, "append_py_version", False), "guided_python_steps": sorted(getattr(app, "_completed_python_steps", set()))}
+        data.update(name_mode=getattr(app, "name_mode", "folder"), console_mode=getattr(app, "console_mode", "windowed"))
         app.state_data = data; self._write(self.python_state_file_path(), data)
 
     def save_csharp_state(self):
         app = self.app; norm = lambda path: os.path.normpath(path) if path else ""; existing = getattr(app, "csharp_state_data", self._read(self.csharp_state_file_path()))
-        selected = next((name for name in ("self_contained", "single_file", "trim") if getattr(app, f"dotnet_{name}").isChecked()), None)
         dropdown = getattr(app, "dotnet_date_time_dropdown", None)
-        data = {"recent_projects": existing.get("recent_projects", []), "recent_icons": existing.get("recent_icons", []), "last_non_desktop_output_folder": existing.get("last_non_desktop_output_folder", ""), "project_path": norm(app.dotnet_project_input.text()), "output_folder": norm(app.dotnet_output_input.text()), "icon_path": norm(app.dotnet_icon_input.text()), "executable_name": app.dotnet_name_input.text(), "runtime": app.dotnet_runtime_combo.currentData(), "datetime_format": dropdown.currentData() if dropdown is not None else existing.get("datetime_format"), "self_contained": selected == "self_contained", "single_file": selected == "single_file", "trim": selected == "trim", "saved_build_setups": getattr(app, "saved_dotnet_build_setups", existing.get("saved_build_setups", [])), "last_build_seconds": getattr(app, "last_build_seconds", 45), "guided_dotnet_steps": sorted(getattr(app, "_completed_dotnet_steps", set()))}
+        data = {"recent_projects": existing.get("recent_projects", []), "recent_icons": existing.get("recent_icons", []), "last_non_desktop_output_folder": existing.get("last_non_desktop_output_folder", ""), "project_path": norm(app.dotnet_project_input.text()), "output_folder": norm(app.dotnet_output_input.text()), "icon_path": norm(app.dotnet_icon_input.text()), "executable_name": app.dotnet_name_input.text(), "runtime": app.dotnet_runtime_combo.currentData(), "datetime_format": dropdown.currentData() if dropdown is not None else existing.get("datetime_format"), "self_contained": app.dotnet_self_contained.isChecked(), "single_file": app.dotnet_single_file.isChecked(), "trim": app.dotnet_trim.isChecked(), "saved_build_setups": getattr(app, "saved_dotnet_build_setups", existing.get("saved_build_setups", [])), "last_build_seconds": getattr(app, "last_build_seconds", 45), "guided_dotnet_steps": sorted(getattr(app, "_completed_dotnet_steps", set())), "name_mode": getattr(app, "dotnet_name_mode", "folder")}
         app.csharp_state_data = data; self._write(self.csharp_state_file_path(), data)
 
     def save_state(self):
