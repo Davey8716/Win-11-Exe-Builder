@@ -61,28 +61,21 @@ class WorkflowController:
         app.output_frame.setFixedHeight(app.output_frame.sizeHint().height())
         python_panel = app.build_btn.parentWidget()
         self.console_combo.currentIndexChanged.connect(self.change_console)
-        for mode, primary in (("python", app.build_btn), ("dotnet", app.dotnet_publish_btn)):
-            row = QHBoxLayout()
-            row.addStretch()
-            combined = QPushButton("Build && Create Installer" if mode == "python" else "Publish && Create Installer")
-            handoff = QPushButton("Create Installer…")
-            for button in (combined, handoff):
-                button.setFont(QFont("Rubik UI", 12 if mode == "python" else 10, QFont.Weight.Bold))
-                button.setStyleSheet(button_base())
-                button.setMinimumHeight(35 if mode == "python" else 30)
-                if mode == "python":
-                    button.setMinimumWidth(button.sizeHint().width())
-                row.addWidget(button)
-            row.addStretch()
-            primary.parentWidget().layout().addLayout(row)
-            combined.clicked.connect(lambda _, m=mode: self.start_combined(m))
-            handoff.clicked.connect(lambda _, m=mode: self.handoff(m))
-            handoff.setToolTip("Choose a completed build and transfer its EXE and all supporting files to Installer Builder.")
-            self._buttons[mode] = (combined, handoff)
-        python_panel.setFixedWidth(max(
-            python_panel.width(), python_panel.layout().minimumSize().width()
-        ))
         python_panel.setFixedHeight(python_panel.sizeHint().height())
+        from .combined_controller import CombinedController
+        self.combined = CombinedController(app, self)
+        app.build_mode_stack.addWidget(self.combined)
+        self.combined_buttons = []
+        from ..ui.styles import build_mode_button_font
+        for sidebar in (app.python_navigation_sidebar, app.dotnet_navigation_sidebar,
+                        app.installer_panel.nav.parentWidget()):
+            button = QPushButton("Build EXE + Installer")
+            button.setCheckable(True)
+            button.setFont(build_mode_button_font())
+            button.setMinimumHeight(30)
+            button.clicked.connect(lambda: app.set_build_mode("combined"))
+            sidebar.layout().insertWidget(2, button)
+            self.combined_buttons.append(button)
         self.timer = QTimer(app)
         self.timer.setInterval(250)
         self.timer.timeout.connect(self.refresh)
@@ -102,6 +95,9 @@ class WorkflowController:
             del blocker
         blocker = QSignalBlocker(self.console_combo)
         self.console_combo.setCurrentIndex(max(0, self.console_combo.findData(app.console_mode)))
+        del blocker
+        blocker = QSignalBlocker(self.combined.source)
+        self.combined.source.setCurrentIndex(1 if getattr(app, "combined_source_mode", "python") == "dotnet" else 0)
         del blocker
 
     def change_name_mode(self, mode, automatic):
@@ -128,7 +124,7 @@ class WorkflowController:
 
     def refresh(self):
         app = self.app
-        busy = app.building or app.installer_panel.finish_page.busy
+        busy = app.building or app.installer_panel.finish_page.busy or self.combined.active
         for mode, (combined, handoff) in self._buttons.items():
             primary = app.build_btn if mode == "python" else app.dotnet_publish_btn
             combined.setEnabled(not busy and primary.isEnabled())
@@ -142,6 +138,9 @@ class WorkflowController:
                 handoff.setToolTip(f"Last successful build: {last.directory}\nCompleted: {last.completed_at:%Y-%m-%d %H:%M:%S}\nPackage this EXE and its supporting files.")
             getattr(app, f"{mode}_automatic_name").setEnabled(not busy)
         self.console_combo.setEnabled(not busy)
+        for mode in ("python", "dotnet"):
+            getattr(app, f"{mode}_automatic_name").setEnabled(not busy)
+        self.combined.refresh()
 
     def begin_run(self, mode):
         self.run_artifacts[mode] = []
@@ -204,7 +203,13 @@ class WorkflowController:
     def suppress_post_build(self):
         return self.pending is not None
 
+    @property
+    def timestamp(self):
+        return self.combined.timestamp if self.combined.active else None
+
     def finished(self, mode, success):
+        if self.combined.active:
+            return self.combined.application_finished(mode, success)
         if not self.pending or self.pending[0] != mode:
             return False
         _, action = self.pending

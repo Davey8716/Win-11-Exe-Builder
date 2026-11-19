@@ -3591,6 +3591,8 @@ class EXEBuilderApp(QWidget):
         """Refresh all mode selectors and lock them during any build."""
         from exe_builder.ui.styles import segmented_build_mode_button_style
         building = getattr(self, "building", False)
+        workflow = getattr(self, "workflow_controller", None)
+        building = building or bool(workflow and workflow.combined.active)
         pairs = [(self.python_mode_btn, "python"), (self.dotnet_mode_btn, "dotnet")]
         if hasattr(self, "dotnet_python_mode_btn"):
             pairs.extend(((self.dotnet_python_mode_btn, "python"),
@@ -3598,6 +3600,9 @@ class EXEBuilderApp(QWidget):
         pairs.extend((button, "installer") for button in getattr(self, "installer_mode_buttons", ()))
         if hasattr(self, "installer_panel"):
             pairs.extend(self.installer_panel.mode_buttons)
+        if workflow is not None:
+            pairs.extend((button, "combined") for button in workflow.combined_buttons)
+            pairs.extend(workflow.combined.navigation_buttons)
         for button, button_mode in pairs:
             button.setChecked(button_mode == mode)
             button.setEnabled(not building)
@@ -3611,6 +3616,8 @@ class EXEBuilderApp(QWidget):
         }
         if hasattr(self, "installer_panel"):
             headers["installer"] = self.installer_panel.title_options_layout
+        if hasattr(self, "workflow_controller"):
+            headers["combined"] = self.workflow_controller.combined.title_options_layout
         header_layout = headers[mode]
         for layout in headers.values():
             layout.removeWidget(self.build_options_btn)
@@ -3637,12 +3644,17 @@ class EXEBuilderApp(QWidget):
             diagnostics.end_mode(token)
 
     def _set_build_mode(self, mode, save=True):
-        if mode not in {"python", "dotnet", "installer"} or getattr(self, "building", False):
+        workflow = getattr(self, "workflow_controller", None)
+        if mode not in {"python", "dotnet", "installer", "combined"} or getattr(self, "building", False) or (workflow and workflow.combined.active):
             return
+        if mode in {"python", "dotnet"}:
+            self.combined_source_mode = mode
+            if workflow:
+                workflow.combined.source.setCurrentIndex(1 if mode == "dotnet" else 0)
         if mode == "installer" and not self.installer_panel._interpreter_initialized:
             self.installer_panel.initialize_interpreter()
         self.build_mode = mode
-        self.build_mode_stack.setCurrentIndex({"python": 0, "dotnet": 1, "installer": 2}[mode])
+        self.build_mode_stack.setCurrentIndex({"python": 0, "dotnet": 1, "installer": 2, "combined": 3}[mode])
         self._place_build_options_button(mode)
         self._apply_build_mode_button_state(mode)
         self.setFixedSize(
@@ -3657,8 +3669,11 @@ class EXEBuilderApp(QWidget):
             self._sync_dotnet_center_divider_height()
             QTimer.singleShot(0, self._sync_dotnet_center_divider_height)
             self.dotnet_publish_controller.refresh_ui()
-        else:
+        elif mode == "installer":
             QTimer.singleShot(0, self.installer_panel, self.installer_panel.refresh)
+        else:
+            workflow.combined.context = None
+            workflow.combined.refresh()
         if save and not getattr(self, "_loading_state", False):
             self.state_ctrl.save_preferences()
 
@@ -4054,7 +4069,10 @@ class EXEBuilderApp(QWidget):
                     event.ignore()
                     return
             self._installer_close_pending = True
-            installer.finish_page.cancel_build()
+            if self.workflow_controller.combined.active:
+                self.workflow_controller.combined.cancel()
+            else:
+                installer.finish_page.cancel_build()
             event.ignore()
             return
         should_confirm_close = (
@@ -4073,6 +4091,8 @@ class EXEBuilderApp(QWidget):
             installer.validation.stop()
         self.ui_handlers.shutdown()
         self.workflow_controller.timer.stop()
+        self.workflow_controller.combined.validation.stop()
+        self.workflow_controller.combined.active = False
         self.dotnet_publish_controller.shutdown()
         self.build_controller.shutdown()
         self.environment_sync_controller.shutdown()

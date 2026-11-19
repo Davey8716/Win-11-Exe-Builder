@@ -16,6 +16,9 @@ Win 11 → Python → EXE Builder is a Windows GUI tool with three independent b
 * **C# .NET Publish** publishes SDK-style C# projects with the installed .NET SDK.
 * **Installer Builder** packages an existing application EXE and supporting files into a standalone Windows setup EXE.
 
+The **Build EXE + Installer** page combines the configured application and installer
+workflows into one run, producing a fresh application and its finished setup EXE.
+
 The modes provide controlled PySide6 workflows for selection, validation, output naming, live build output, cancellation, and opening the published output. Python builds run PyInstaller through the interpreter you select, using `python -m PyInstaller`.
 
 ## Installer Builder
@@ -27,17 +30,29 @@ Compiler Settings, and Build. Earlier unlocked tabs remain available for editing
 Valid sections show green frames and readiness wording. Build Setup is enabled only
 when the complete configuration and required build tools are ready.
 
-Select the application EXE manually and include its required supporting files and
-folders, or choose **Create Installer…** after a successful Python or C# build.
-The handoff includes the exact completed EXE and every supporting file and folder,
-including PyInstaller's `_internal` folder. Choose a new installer setup or reuse
-current installer settings, then review the wizard before building. For date/time
-batches, select the completed variant to package.
+For standalone installer builds, select the application EXE manually and include
+its required supporting files and folders, including PyInstaller's `_internal`.
 
-**Build & Create Installer** and **Publish & Create Installer** collect this choice
-before compiling, keep the builder open, and open the installer draft after success.
-These actions suppress global post-build actions for that invocation. Ordinary
-builds continue to use the global preferences. No installer is built or run automatically.
+To build the application and installer together, configure Python EXE Builder or
+C# .NET Publish, then configure Installer Builder. On Application Files, select
+**Use application from Build Both** to configure an installer before its EXE exists.
+Choose **Build EXE + Installer** in the sidebar, select Python or C#, and review
+the two readiness summaries. **Configure EXE** and **Configure Installer** return
+to the corresponding settings; the sidebar returns to the combined page.
+
+**Build Both** stays disabled until both configurations and their build tools are
+ready. Enter required passwords in Installer Builder first. When ready, Build Both
+confirms replacement of existing setup files upfront, builds the application,
+and automatically compiles its installer from the exact completed EXE and all its
+supporting files. No second build click or wizard confirmation is required.
+Build All first completes the application batch, then produces one installer per
+variant with distinct filenames. Completed outputs survive a later failure or cancellation.
+
+The combined page displays progress, logs and completed output paths, with Cancel,
+Open Folder and an explicit Run Setup action. It keeps the builder open and
+suppresses global post-build launch, shortcut, pin, minimize and close actions for
+that run. Saved installer presets are not overwritten automatically. Normal
+application builds and standalone installer builds keep their separate actions.
 When creating an installer for the currently running builder itself, select a
 different build output folder so the running copy does not need to restart.
 

@@ -47,6 +47,7 @@ class SetupConfig:
     icon: str = ""
     password: str = field(default="", repr=False)
     encrypt: bool = False
+    application_from_combined: bool = False
     build_python: str = field(default_factory=lambda: "" if getattr(sys, "frozen", False) else sys.executable)
 
     @property
@@ -71,7 +72,7 @@ class SetupConfig:
             raise ValueError("Enter a valid application folder name on Application Folder.")
         if not windows_name(self.filename) or self.filename.lower().endswith(".exe"):
             raise ValueError("Enter a valid setup filename without .exe.")
-        if not Path(self.executable).is_file() or Path(self.executable).suffix.lower() != ".exe":
+        if not self.application_from_combined and (not Path(self.executable).is_file() or Path(self.executable).suffix.lower() != ".exe"):
             raise ValueError("Select an existing application EXE.")
         if self.location not in (0, 1, 2) or self.mode not in ("admin", "lowest"):
             raise ValueError("Invalid install location or mode.")
@@ -93,7 +94,7 @@ class SetupConfig:
             type(self.uninstaller.get(key)) is not bool for key in ("enabled", "register", "shortcut")
         ):
             raise ValueError("Invalid Application Uninstaller settings.")
-        if collect:
+        if collect and not self.application_from_combined:
             self.collect_files(check_cancelled=check_cancelled)
 
     def collect_files(self, *, check_cancelled=None):
@@ -168,6 +169,7 @@ class SetupConfig:
                    build_python=selected_python.strip() if isinstance(selected_python, str) else "",
                    publisher=i.publisher_input.text().strip(), website=i.website_input.text().strip(),
                    executable=w.files_page.executable_input.text().strip(), files=w.files_page.selected_entries(),
+                   application_from_combined=w.files_page.use_combined_build.isChecked(),
                    location=f.location_input.currentIndex(), custom_location=f.custom_input.text().strip(),
                    folder=f.folder_input.text().strip(), allow_folder_change=f.allow_change.isChecked(),
                    shortcuts=dict(no_folder=s.no_start_menu_folder.isChecked(), folder=s.folder_input.text().strip(),

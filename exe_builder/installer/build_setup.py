@@ -33,6 +33,7 @@ class BuildThread(QThread):
         self.config = config
         self.stop_requested = threading.Event()
         self._progress = 0
+        self.output_guard = None
         self._compiler_range = (20, 95)
 
     def report_progress(self, value):
@@ -78,6 +79,10 @@ class BuildThread(QThread):
 
     def build(self):
         c = self.config
+        if c.application_from_combined:
+            raise ValueError("Use Build Both to supply the application, or select an existing EXE.")
+        if self.output_guard is not None:
+            self.output_guard()
         self.check_cancelled()
         c.validate()
         self.report_progress(1)
@@ -222,6 +227,8 @@ class BuildThread(QThread):
                             saved_bytes += len(chunk)
                             self.report_progress(95 + 4 * saved_bytes / max(1, total_bytes))
                 self.check_cancelled()
+                if self.output_guard is not None:
+                    self.output_guard()
                 os.replace(staging, c.output)
             finally:
                 if staging:

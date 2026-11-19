@@ -216,6 +216,12 @@ class BuildController(QObject):
         self._run_next_mass_datetime_build()
 
     def _run_next_mass_datetime_build(self):
+        workflow = getattr(self.app, "workflow_controller", None)
+        combined = getattr(workflow, "combined", None)
+        if combined is not None and combined.active and combined.cancelled:
+            self._finish_mass_datetime_build()
+            workflow.finished("python", False)
+            return
         if not self._mass_datetime_queue:
             return
 
@@ -460,7 +466,9 @@ class BuildController(QObject):
             return ""
 
         fmt = getattr(self.app, "datetime_format", "")
-        return datetime.now().strftime(fmt) if fmt else ""
+        workflow = getattr(self.app, "workflow_controller", None)
+        timestamp = getattr(workflow, "timestamp", None) or datetime.now()
+        return timestamp.strftime(fmt) if fmt else ""
 
     def _build_name_parts(self, script):
         script = os.path.normpath(script) if script else ""
@@ -1250,7 +1258,8 @@ class BuildController(QObject):
     def _run_success_post_build_action(self):
         app = self.app
         workflow = getattr(app, "workflow_controller", None)
-        if workflow is not None and workflow.finished(getattr(app, "build_mode", "python"), True):
+        source_mode = workflow.pending[0] if workflow is not None and getattr(workflow, "pending", None) else getattr(app, "build_mode", "python")
+        if workflow is not None and workflow.finished(source_mode, True):
             return
         if self._create_desktop_shortcut_on_success():
             return

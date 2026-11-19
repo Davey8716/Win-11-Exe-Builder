@@ -213,6 +213,8 @@ class FinishSetupPage(QWidget):
         if build_error is None:
             build_error = self.window.build_error()
         ready = not self.busy and not build_error
+        if self.window.files_page.use_combined_build.isChecked():
+            ready = False
         self.build_button.setEnabled(self.busy or ready)
         from exe_builder.ui.styles import Colors, filled_button, build_disabled_button
         style = filled_button(Colors.TITLE_BG if self.busy else Colors.SUCCESS) if self.busy or ready else build_disabled_button()
@@ -258,6 +260,8 @@ class FinishSetupPage(QWidget):
             if error:
                 raise ValueError(error)
             config = result.config
+            if config.application_from_combined:
+                raise ValueError("Use the Build EXE + Installer page to build both outputs.")
             if result.output_exists and QMessageBox.question(
                 self, "Replace setup EXE?", f"Replace the existing setup EXE?\n{result.output_path}",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -272,6 +276,12 @@ class FinishSetupPage(QWidget):
         except Exception as error:
             self.status.setText(str(error))
             return
+        self.start_config(config)
+
+    def start_config(self, config, output_guard=None):
+        """Compile a checked snapshot for either manual or combined builds."""
+        if self.busy:
+            raise ValueError("An installer build is already running.")
         self.outcome = None
         self._cancelling = False
         self.status.setStyleSheet("color: white;")
@@ -280,6 +290,7 @@ class FinishSetupPage(QWidget):
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
         self.worker = BuildThread(config, self)
+        self.worker.output_guard = output_guard
         self.worker.progress.connect(self.update_progress)
         self.worker.stage.connect(self.status.setText)
         self.worker.log.connect(self.append_build_log)

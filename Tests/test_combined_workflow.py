@@ -1,0 +1,257 @@
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+import sys
+import time
+
+import pytest
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+from PySide6.QtTest import QTest
+
+from Tests.test_workflow_improvements import window
+from exe_builder.installer.setup_config import SetupConfig
+from exe_builder.installer.setup_presets import capture_settings, migrate_settings
+from exe_builder.controllers.combined_controller import file_stamp
+
+
+def wait_for(predicate, seconds=10):
+    deadline = time.monotonic() + seconds
+    while not predicate():
+        QApplication.processEvents()
+        if time.monotonic() > deadline:
+            diagnostics = [(w.workflow_controller.combined.phase,
+                w.workflow_controller.combined.status.text(), w.building,
+                w.dotnet_status_label.toPlainText(), w.workflow_controller.pending)
+                for w in QApplication.topLevelWidgets() if hasattr(w, "workflow_controller")]
+            pytest.fail(f"Combined workflow did not reach the expected state: {diagnostics}")
+        QTest.qWait(5)
+    QApplication.processEvents()
+
+
+def configure(window, tmp_path, monkeypatch, mode="python", batch=False, fail_application=False):
+    from exe_builder.controllers import build_controller, dotnet_publish_controller, combined_controller
+    from exe_builder.installer.build_setup import BuildThread
+    monkeypatch.setattr("exe_builder.installer.validation.probe_python", lambda path: "3.14.0")
+    monkeypatch.setattr(combined_controller.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout="", stderr=""))
+    project = tmp_path / "project"
+    project.mkdir()
+    output = tmp_path / "applications"
+    output.mkdir()
+    source = project / ("main.py" if mode == "python" else "App.csproj")
+    source.write_text("print('test')" if mode == "python" else '<Project Sdk="Microsoft.NET.Sdk"/>')
+    window.set_build_mode(mode)
+    if mode == "python":
+        window.python_interpreter_path = sys.executable
+        window.python_entry_input.set_display_path(sys.executable)
+        window.script_path_input.set_display_path(str(source))
+        window.entry_script = str(source)
+        window.project_root = str(project)
+        window.output_path_input.set_display_path(str(output))
+        window.python_automatic_name.setChecked(False)
+        window.exe_name_input.setText("App")
+        dropdown = window.date_time_dropdown
+    else:
+        window.dotnet_project_input.set_display_path(str(source))
+        window.dotnet_output_input.set_display_path(str(output))
+        window.dotnet_automatic_name.setChecked(False)
+        window.dotnet_name_input.setText("App")
+        dropdown = window.dotnet_date_time_dropdown
+    if batch:
+        from exe_builder.build.datetime_build_options import ISO_MASS_DATETIME_BUILD_SENTINEL
+        dropdown.setCurrentIndex(dropdown.findData(ISO_MASS_DATETIME_BUILD_SENTINEL))
+    panel = window.installer_panel
+    panel.compiler_page.python_input.setText(sys.executable)
+    panel.info_page.name_input.setText("My product")
+    panel.info_page.version_input.setText("1.2")
+    panel.files_page.use_combined_build.setChecked(True)
+    panel.compiler_page.output_folder_input.setText(str(tmp_path))
+    panel.compiler_page.filename_input.setText("AppSetup")
+    events = []
+
+    def create_application(target):
+        target.mkdir(parents=True, exist_ok=True)
+        (target / (target.name + ".exe")).write_bytes(b"MZapplication")
+        (target / "_internal").mkdir()
+        (target / "_internal" / "dependency.dll").write_bytes(b"dependency")
+        events.append(("application", str(target)))
+
+    def python_build(worker):
+        args = dict(arg[2:].split("=", 1) for arg in worker.cmd if arg.startswith("--") and "=" in arg)
+        create_application(Path(args["distpath"]) / args["name"])
+        worker.finished.emit(1 if fail_application else 0, "", "simulated failure" if fail_application else "")
+
+    def dotnet_build(worker):
+        create_application(Path(worker.command[worker.command.index("-o") + 1]))
+        worker.finished.emit(1 if fail_application else 0, "simulated failure" if fail_application else "")
+
+    def installer_build(worker):
+        worker.config.validate()
+        if worker.output_guard:
+            worker.output_guard()
+        destinations = {destination for _, destination in worker.config.collect_files()}
+        assert "_internal/dependency.dll" in destinations
+        events.append(("installer", worker.config))
+        worker.config.output.write_bytes(b"MZsetup")
+        return worker.config.output
+
+    monkeypatch.setattr(build_controller.BuildWorker, "run", python_build)
+    monkeypatch.setattr(dotnet_publish_controller.DotnetPublishWorker, "run", dotnet_build)
+    monkeypatch.setattr(BuildThread, "build", installer_build)
+    window.set_build_mode("combined")
+    combined = window.workflow_controller.combined
+    combined.refresh()
+    wait_for(lambda: not combined.pending_check)
+    assert combined.checked == combined.context, combined.failure
+    assert combined.start.isEnabled()
+    return combined, events
+
+
+@pytest.mark.parametrize("mode", ["python", "dotnet"])
+@pytest.mark.parametrize("batch", [False, True])
+def test_build_both_compiles_application_then_every_installer(window, tmp_path, monkeypatch, mode, batch):
+    combined, events = configure(window, tmp_path, monkeypatch, mode, batch)
+    window.close_after_build_enabled = True
+    combined.start_or_cancel()
+    wait_for(lambda: not combined.active)
+    assert combined.status.text().startswith("Complete"), combined.status.text()
+    expected = 2 if batch else 1
+    assert len(combined.outputs) == expected
+    assert [kind for kind, _ in events] == ["application"] * expected + ["installer"] * expected
+    assert len(set(combined.outputs)) == expected
+    assert all(Path(path).read_bytes() == b"MZsetup" for path in combined.outputs)
+    assert window.build_mode == "combined"
+    assert not window._is_closing
+    assert not window.building
+    assert all(config.name == "My product" and config.version == "1.2" for kind, config in events if kind == "installer")
+    assert window.installer_panel.files_page.use_combined_build.isChecked()
+
+
+def test_missing_configuration_disables_build_both(window):
+    window.set_build_mode("combined")
+    page = window.workflow_controller.combined
+    page.refresh()
+    assert not page.start.isEnabled()
+    assert "Configure" in page.application_status.text()
+    for mode_page in (window.python_mode_page, window.dotnet_mode_page):
+        assert not any("Create Installer" in button.text() for button in mode_page.findChildren(QPushButton))
+
+
+def test_application_failure_never_starts_installer(window, tmp_path, monkeypatch):
+    combined, events = configure(window, tmp_path, monkeypatch, fail_application=True)
+    combined.start_or_cancel()
+    wait_for(lambda: not combined.active)
+    assert "failed" in combined.status.text().lower()
+    assert not combined.outputs
+    assert not any(kind == "installer" for kind, _ in events)
+
+
+def test_upfront_overwrite_cancellation_does_not_compile(window, tmp_path, monkeypatch):
+    combined, events = configure(window, tmp_path, monkeypatch)
+    target = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())[0][2].output
+    target.write_bytes(b"previous installer")
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.No)
+    combined.start_or_cancel()
+    assert not combined.active
+    assert not events
+    assert target.read_bytes() == b"previous installer"
+
+
+def test_output_guard_detects_changed_destination(window, tmp_path, monkeypatch):
+    combined, _ = configure(window, tmp_path, monkeypatch)
+    output = tmp_path / "setup.exe"
+    combined.approvals = {str(output): file_stamp(output)}
+    output.write_bytes(b"someone else's output")
+    with pytest.raises(ValueError, match="changed after approval"):
+        combined.guard_output(output)
+    assert output.read_bytes() == b"someone else's output"
+
+
+def test_future_application_configuration_is_not_a_standalone_build(window):
+    panel = window.installer_panel
+    panel.files_page.use_combined_build.setChecked(True)
+    settings = capture_settings(panel)
+    assert settings["files_page.use_combined_build"]
+    settings.pop("files_page.use_combined_build")
+    assert not migrate_settings(settings)["files_page.use_combined_build"]
+    config = SetupConfig.from_window(panel)
+    from exe_builder.installer.build_setup import BuildThread
+    with pytest.raises(ValueError, match="Build Both"):
+        BuildThread(config).build()
+
+
+def test_combined_page_and_language_are_restored(window):
+    window.set_build_mode("dotnet")
+    window.set_build_mode("combined")
+    reopened = type(window)()
+    try:
+        assert reopened.build_mode == "combined"
+        assert reopened.workflow_controller.combined.mode == "dotnet"
+    finally:
+        reopened.suppress_exit_dialogue_enabled = True
+        reopened.close()
+
+
+@pytest.mark.parametrize("mode", ["python", "dotnet"])
+def test_cancel_during_application_never_builds_installer(window, tmp_path, monkeypatch, mode):
+    import time
+    from exe_builder.controllers.build_controller import BuildWorker
+    from exe_builder.controllers.dotnet_publish_controller import DotnetPublishWorker
+    combined, events = configure(window, tmp_path, monkeypatch, mode)
+
+    def wait_for_cancel(worker):
+        while not worker.cancel_requested.is_set():
+            time.sleep(.005)
+        if isinstance(worker, BuildWorker):
+            worker.finished.emit(-1, "", "Cancelled")
+        else:
+            worker.finished.emit(-1, "Cancelled")
+
+    monkeypatch.setattr(BuildWorker if mode == "python" else DotnetPublishWorker, "run", wait_for_cancel)
+    combined.start_or_cancel()
+    combined.cancel()
+    wait_for(lambda: not combined.active)
+    assert "cancelled" in combined.status.text().lower()
+    assert not events
+    assert not window.building
+
+
+def test_cancel_during_installer_keeps_previous_setup(window, tmp_path, monkeypatch):
+    from exe_builder.installer.build_setup import BuildThread, BuildCancelled
+    combined, _ = configure(window, tmp_path, monkeypatch)
+    target = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())[0][2].output
+    target.write_bytes(b"previous installer")
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.Yes)
+
+    def wait_for_cancel(worker):
+        while not worker.stop_requested.is_set():
+            time.sleep(.005)
+        raise BuildCancelled()
+
+    monkeypatch.setattr(BuildThread, "build", wait_for_cancel)
+    combined.start_or_cancel()
+    wait_for(lambda: window.installer_panel.finish_page.busy)
+    combined.cancel()
+    wait_for(lambda: not combined.active)
+    assert target.read_bytes() == b"previous installer"
+    assert "cancelled" in combined.status.text().lower()
+
+
+def test_later_installer_failure_preserves_completed_outputs(window, tmp_path, monkeypatch):
+    from exe_builder.installer.build_setup import BuildThread
+    combined, events = configure(window, tmp_path, monkeypatch, batch=True)
+    original = BuildThread.build
+    attempts = []
+
+    def fail_second(worker):
+        attempts.append(worker.config.output)
+        if len(attempts) == 2:
+            raise ValueError("Simulated installer failure")
+        return original(worker)
+
+    monkeypatch.setattr(BuildThread, "build", fail_second)
+    combined.start_or_cancel()
+    wait_for(lambda: not combined.active)
+    assert "failure" in combined.status.text().lower()
+    assert len(combined.outputs) == 1
+    assert Path(combined.outputs[0]).read_bytes() == b"MZsetup"
+    assert len([kind for kind, _ in events if kind == "application"]) == 2

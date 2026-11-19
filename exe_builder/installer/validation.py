@@ -54,9 +54,10 @@ def validate_snapshot(config, needs_password, artifact, check_cancelled):
         errors[2] = "Enter an absolute custom installation location."
     check_cancelled()
     try:
-        if Path(config.executable).suffix.lower() != ".exe" or not Path(config.executable).is_file():
+        if not config.application_from_combined and (Path(config.executable).suffix.lower() != ".exe" or not Path(config.executable).is_file()):
             raise ValueError("Select an existing application EXE.")
-        config.collect_files(check_cancelled=check_cancelled)
+        if not config.application_from_combined:
+            config.collect_files(check_cancelled=check_cancelled)
     except (ValueError, OSError) as error:
         errors[3] = str(error)
     if not config.shortcuts["no_folder"]:
@@ -99,7 +100,7 @@ def validate_snapshot(config, needs_password, artifact, check_cancelled):
     return result
 
 
-def _run(request, results, cancelled, shutdown):
+def _run(request, results, cancelled, shutdown, validator=validate_snapshot):
     revision, config, password, artifact, purpose = request
 
     def check():
@@ -107,7 +108,7 @@ def _run(request, results, cancelled, shutdown):
             raise ValidationCancelled()
 
     try:
-        result = validate_snapshot(config, password, artifact, check)
+        result = validator(config, password, artifact, check)
         check()
     except ValidationCancelled:
         result = None
@@ -121,8 +122,9 @@ def _run(request, results, cancelled, shutdown):
 class ValidationCoordinator(QObject):
     completed = Signal(object, object)
 
-    def __init__(self, parent):
+    def __init__(self, parent, validator=None):
         super().__init__(parent)
+        self.validator = validator
         self._revision = 0
         self._thread = None
         self._pending = None
@@ -162,7 +164,7 @@ class ValidationCoordinator(QObject):
             # The worker owns only plain snapshots, Events and a Queue. Closing the
             # UI never destroys a QThread or waits for a blocked network filesystem.
             self._thread = threading.Thread(target=_run,
-                args=(request, self._results, self._cancelled, self._shutdown),
+                args=(request, self._results, self._cancelled, self._shutdown, self.validator or validate_snapshot),
                 name="Installer validation", daemon=True)
             self._thread.start()
         elif self._thread is None:

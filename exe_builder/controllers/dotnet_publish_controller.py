@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime
 
 import psutil
-from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal
+from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal, Slot
 from PySide6.QtGui import QIcon, QTextBlockFormat, QTextCursor
 
 from ..ui.styles import (
@@ -791,7 +791,7 @@ class DotnetPublishController(QObject):
         if workflow is not None:
             workflow.begin_run("dotnet")
         self._run_selection = selection
-        self._run_timestamp = datetime.now()
+        self._run_timestamp = getattr(workflow, "timestamp", None) or datetime.now()
         self._pending_outputs = sequence
         self._batch_total = len(sequence)
         self._batch_index = 0
@@ -814,6 +814,9 @@ class DotnetPublishController(QObject):
                     f"Publish cancelled ({len(self._completed_outputs)} complete)."
                     if self._batch_total > 1 else "Publish cancelled."
                 )
+                workflow = getattr(self.app, "workflow_controller", None)
+                if workflow is not None:
+                    workflow.finished("dotnet", False)
             return
         label, date_format = self._pending_outputs.pop(0)
         self._batch_index += 1
@@ -850,7 +853,7 @@ class DotnetPublishController(QObject):
         self.worker = DotnetPublishWorker(self.app, clean_command, command, log_path)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
-        self.worker.finished.connect(self.publish_finished.emit)
+        self.worker.finished.connect(self._on_publish_finished)
         self.worker.finished.connect(self.thread.quit)
         self.worker.finished.connect(self.worker.deleteLater)
         self.thread.finished.connect(self.thread.deleteLater)
@@ -891,7 +894,9 @@ class DotnetPublishController(QObject):
             self._publication.cleanup()
             self._publication = None
 
+    @Slot(int, str)
     def _on_publish_finished(self, result, error):
+        workflow = getattr(self.app, "workflow_controller", None)
         if getattr(self.app, "_is_closing", False):
             if self._publication is not None:
                 self._publication.cleanup()
@@ -978,7 +983,8 @@ class DotnetPublishController(QObject):
             self.app.build_controller._present_successful_build_outputs(
                 self._publish_output_dir or self.values()["output"]
             )
-            self.app.build_controller._run_success_post_build_action()
+            if workflow is None or not workflow.finished("dotnet", True):
+                self.app.build_controller._run_success_post_build_action()
         else:
             if self._publication is not None:
                 self._publication.cleanup()

@@ -19,8 +19,11 @@ class ApplicationFilesPage(QWidget):
         layout.addWidget(heading)
         layout.addWidget(QLabel("Choose the files that make up your application."))
         layout.addSpacing(6)
+        self.use_combined_build = QCheckBox("Use application from Build Both")
+        self.use_combined_build.setToolTip("Configure the installer now; Build Both supplies the fresh EXE and all supporting files.")
+        layout.addWidget(self.use_combined_build)
 
-        label = QLabel("Application main executable file (required)")
+        label = QLabel("Application main executable file (required for standalone setup builds)")
         layout.addWidget(label)
         executable_row = QHBoxLayout()
         self.executable_input = QLineEdit()
@@ -58,6 +61,15 @@ class ApplicationFilesPage(QWidget):
         files_row.addLayout(buttons)
         layout.addLayout(files_row, 1)
         layout.addWidget(QLabel("Selected folders include their contents and subfolders."))
+        self._manual_controls = (self.executable_input, browse, self.files_list, add_files, add_folder)
+        self.use_combined_build.toggled.connect(self.update_source)
+
+    def update_source(self):
+        manual = not self.use_combined_build.isChecked()
+        for control in self._manual_controls:
+            control.setEnabled(manual)
+        self.remove_button.setEnabled(manual and bool(self.files_list.selectedItems()))
+        self.executable_input.setPlaceholderText("Select your application's EXE" if manual else "Fresh application supplied by Build Both")
 
     def browse_executable(self):
         path, _ = QFileDialog.getOpenFileName(self, "Select application executable", "", "Executable files (*.exe)")

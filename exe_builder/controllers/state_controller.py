@@ -118,6 +118,7 @@ class StateController:
             for key, default in (("tooltips_enabled", True), ("close_after_build_enabled", True), ("minimize_after_build_enabled", True), ("open_output_dir_after_build_enabled", False), ("create_desktop_shortcut_after_build_enabled", False), ("pin_built_exe_after_build_enabled", False), ("run_built_app_after_build_enabled", False), ("suppress_exit_dialogue_enabled", False)):
                 setattr(app, key, preferences.get(key, default))
             app.build_mode = preferences.get("build_mode", "python")
+            app.combined_source_mode = preferences.get("combined_source_mode", app.build_mode if app.build_mode in ("python", "dotnet") else "python")
             app.guided_flow_enabled = True
             if hasattr(app, "_update_python_navigation"):
                 app._update_python_navigation()
@@ -213,13 +214,13 @@ class StateController:
                 app._populate_saved_build_setups()
             if hasattr(app, "_populate_saved_dotnet_build_setups"):
                 app._populate_saved_dotnet_build_setups()
-            if hasattr(app, "set_build_mode"): app.set_build_mode(app.build_mode if app.build_mode in {"python", "dotnet", "installer"} else "python", save=False)
+            if hasattr(app, "set_build_mode"): app.set_build_mode(app.build_mode if app.build_mode in {"python", "dotnet", "installer", "combined"} else "python", save=False)
         finally:
             for widget in blocked: widget.blockSignals(False)
 
     def save_preferences(self):
         app = self.app
-        self._write(self.preferences_file_path(), {key: getattr(app, key, default) for key, default in (("tooltips_enabled", True), ("close_after_build_enabled", True), ("minimize_after_build_enabled", True), ("open_output_dir_after_build_enabled", False), ("create_desktop_shortcut_after_build_enabled", False), ("pin_built_exe_after_build_enabled", False), ("run_built_app_after_build_enabled", False), ("suppress_exit_dialogue_enabled", False), ("build_mode", "python"))})
+        self._write(self.preferences_file_path(), {key: getattr(app, key, default) for key, default in (("tooltips_enabled", True), ("close_after_build_enabled", True), ("minimize_after_build_enabled", True), ("open_output_dir_after_build_enabled", False), ("create_desktop_shortcut_after_build_enabled", False), ("pin_built_exe_after_build_enabled", False), ("run_built_app_after_build_enabled", False), ("suppress_exit_dialogue_enabled", False), ("build_mode", "python"), ("combined_source_mode", "python"))})
 
     def save_python_state(self):
         app = self.app; norm = lambda path: os.path.normpath(path) if path else ""; existing = self._read(self.python_state_file_path())

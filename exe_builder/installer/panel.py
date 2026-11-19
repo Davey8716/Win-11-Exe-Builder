@@ -379,6 +379,8 @@ class InstallerPanel(QWidget):
     def update_build_status(self):
         status = self.finish_page.status
         text = self._build_error or "Ready to build installer."
+        if not self._build_error and self.files_page.use_combined_build.isChecked():
+            text = "Installer configured. Use Build Both on the Build EXE + Installer page."
         color = (Colors.MUTED_BORDER if self._validation_pending else
                  Colors.ERROR if self._build_error else Colors.SUCCESS)
         style = f"color: {qcolor_name(color)};"
@@ -416,7 +418,9 @@ class InstallerPanel(QWidget):
                 self.update_build_status()
 
     def on_build_busy(self, busy):
-        self.host.building = busy
+        workflow = getattr(self.host, "workflow_controller", None)
+        combined = getattr(workflow, "combined", None)
+        self.host.building = busy or getattr(combined, "active", False) is True
         self.host._apply_build_mode_button_state(self.host.build_mode)
         self.finish_page.build_button.setText("Cancel Build" if busy else "Build Setup")
         self._render_validation()
