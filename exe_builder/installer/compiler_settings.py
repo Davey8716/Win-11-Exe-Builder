@@ -1,6 +1,7 @@
 from pathlib import Path
 
-from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QVBoxLayout, QWidget,
@@ -46,10 +47,16 @@ class CompilerSettingsPage(QWidget):
             layout, "Setup EXE icon (optional .ico file)", "Leave empty to use the default setup icon",
             self.browse_icon,
         )
+        self.password_visibility_button = QPushButton()
+        self.password_visibility_button.setCheckable(True)
+        self.password_visibility_button.setFixedWidth(36)
+        self.password_visibility_button.setIconSize(QSize(20, 20))
+        self.password_visibility_button.toggled.connect(self.set_password_visible)
         self.password_input = self.add_field(
             layout, "Password required to run setup (optional)", "Leave empty for no password",
+            trailing_widget=self.password_visibility_button,
         )
-        self.password_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.set_password_visible(False)
         self.apply_compact_field_widths()
         self.saved_password_required = False
         self.encrypt_preference = True
@@ -73,6 +80,23 @@ class CompilerSettingsPage(QWidget):
         return (self.saved_password_required and not self.remove_password_requirement.isChecked()
                 and not self.password_input.text())
 
+    def set_password_visible(self, visible):
+        self.password_input.setEchoMode(
+            QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password)
+        label = "Hide password" if visible else "Show password"
+        self.password_visibility_button.setToolTip(label)
+        self.password_visibility_button.setAccessibleName(label)
+        slash = '<path d="M3 3l18 18"/>' if visible else ""
+        pixmap = QPixmap()
+        pixmap.loadFromData((
+            '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" '
+            'viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" '
+            'stroke-linecap="round" stroke-linejoin="round">'
+            '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/>'
+            '<circle cx="12" cy="12" r="3"/>' + slash + '</svg>'
+        ).encode("utf-8"), "SVG")
+        self.password_visibility_button.setIcon(QIcon(pixmap))
+
     def update_password_state(self):
         has_password = bool(self.password_input.text())
         blocker = QSignalBlocker(self.encrypt_files)
@@ -91,7 +115,8 @@ class CompilerSettingsPage(QWidget):
             field.setMinimumWidth(0)
             field.setMaximumWidth(300)
 
-    def add_field(self, layout, title, placeholder, browse_action=None, revert_action=None):
+    def add_field(self, layout, title, placeholder, browse_action=None, revert_action=None,
+                  trailing_widget=None):
         group = QVBoxLayout()
         group.setSpacing(4)
         label = QLabel(title)
@@ -102,6 +127,8 @@ class CompilerSettingsPage(QWidget):
         field.setPlaceholderText(placeholder)
         label.setBuddy(field)
         row.addWidget(field, 1)
+        if trailing_widget is not None:
+            row.addWidget(trailing_widget)
         if browse_action:
             browse = QPushButton("Browse...")
             browse.clicked.connect(browse_action)
