@@ -30,7 +30,15 @@ class ApplicationShortcutsPage(QWidget):
         for control in (self.allow_folder_change, self.allow_no_folder,
                         self.website_shortcut):
             layout.addWidget(control)
-        self.website_hint = QLabel("A website shortcut uses the Application website from Application Information.")
+        self.website_label = QLabel("Website address")
+        self.website_input = QLineEdit()
+        self.website_input.setFixedWidth(450)
+        self.website_input.setFixedHeight(32)
+        self.website_input.setPlaceholderText("https://example.com")
+        self.website_label.setBuddy(self.website_input)
+        layout.addWidget(self.website_label)
+        layout.addWidget(self.website_input)
+        self.website_hint = QLabel("This address is also used as the Application website in Application Information.")
         self.website_hint.setWordWrap(True)
         layout.addWidget(self.website_hint)
         self.desktop_shortcut = QCheckBox("Allow the user to create a desktop shortcut")
@@ -40,6 +48,7 @@ class ApplicationShortcutsPage(QWidget):
         self.folder_edited = False
         self.folder_input.textEdited.connect(self.mark_folder_edited)
         self.no_start_menu_folder.toggled.connect(self.update_folder_controls)
+        self.website_shortcut.toggled.connect(self.update_folder_controls)
         self.update_folder_controls()
 
     def mark_folder_edited(self, text):
@@ -55,6 +64,8 @@ class ApplicationShortcutsPage(QWidget):
                         self.allow_no_folder, self.website_shortcut,
                         self.website_hint):
             control.setEnabled(enabled)
+        for control in (self.website_label, self.website_input):
+            control.setEnabled(enabled and self.website_shortcut.isChecked())
 
     def is_complete(self):
         return self.no_start_menu_folder.isChecked() or bool(self.folder_input.text().strip())
