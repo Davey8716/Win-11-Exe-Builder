@@ -42,7 +42,17 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         assert window.saved_build_setup_dropdown.parentWidget() is saved_setups_section
         assert window.saved_build_setup_dropdown.width() == 324
         assert window.saved_build_setup_dropdown.height() == 28
-        assert not window.saved_build_setup_dropdown.model().item(0).isEnabled()
+        assert window.saved_build_setup_dropdown.model().item(0).isEnabled()
+        assert window.saved_build_setup_dropdown.itemText(0) == "New setup"
+        assert window.saved_build_setup_dropdown.isEnabled()
+        sidebar = window.python_sidebar_setup_dropdown
+        assert sidebar.parentWidget() is window.python_navigation_sidebar
+        sidebar_layout = window.python_navigation_sidebar.layout()
+        assert sidebar_layout.indexOf(sidebar) + 1 == sidebar_layout.indexOf(window.python_section_nav)
+        assert sidebar.width() <= window.python_navigation_sidebar.width() - 20
+        assert sidebar.geometry().bottom() < window.python_section_nav.geometry().top()
+        assert sidebar.model() is window.saved_build_setup_dropdown.model()
+        assert sidebar.isEnabled()
         assert window.delete_build_setup_btn.parentWidget() is saved_setups_section
         assert window.saved_setups_label.parentWidget() is saved_setups_section
         assert window.saved_setups_label.font().bold()
@@ -107,6 +117,8 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         window.save_build_setup_btn.click()
         assert not window.save_build_setup_btn.isEnabled()
         assert window.saved_build_setup_dropdown.currentIndex() == 1
+        assert sidebar.currentIndex() == 1
+        assert str(script) in sidebar.toolTip()
         assert window.delete_build_setup_btn.isEnabled()
         alternate_icon = tmp_path / "alternate.ico"
         alternate_icon.write_text("test", encoding="utf-8")
@@ -145,6 +157,61 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         assert window.delete_build_setup_btn.isEnabled()
         assert window.delete_selected_build_setup_action.isEnabled()
         assert window.delete_all_build_setups_action.isEnabled()
+        saved_setups = list(window.saved_build_setups)
+        recents = {key: list(window.state_data.get(key, [])) for key in
+                   ("recent_scripts", "recent_icons", "recent_interpreters")}
+        profiles = window.environment_sync_controller.serialize_profiles()
+        for busy_attribute, owner in (("building", window),
+                                      ("is_running", window.environment_sync_controller)):
+            setattr(owner, busy_attribute, True)
+            window._new_python_build_setup()
+            assert window.script_path_input.text() == str(script)
+            assert not window.saved_build_setup_dropdown.isEnabled()
+            assert not sidebar.isEnabled()
+            setattr(owner, busy_attribute, False)
+        window._update_saved_build_setup_controls()
+        # Programmatic selection must not reset the current draft.
+        window.saved_build_setup_dropdown.setCurrentIndex(0)
+        assert window.script_path_input.text() == str(script)
+        window.saved_build_setup_dropdown.activated.emit(0)
+        assert window.python_section_nav.currentRow() == 0
+        assert sidebar.currentIndex() == 0
+        # The sidebar remains accessible when Build is locked after a reset.
+        sidebar.setCurrentIndex(1)
+        sidebar.activated.emit(1)
+        assert window.python_section_nav.currentRow() == 5
+        assert window.script_path_input.text() == str(script)
+        assert window.saved_build_setup_dropdown.currentIndex() == sidebar.currentIndex() == 1
+        sidebar.setCurrentIndex(0)
+        sidebar.activated.emit(0)
+        assert window.python_section_nav.currentRow() == 0
+        assert window._completed_python_steps == set()
+        for field in (window.python_entry_input, window.script_path_input,
+                      window.icon_path_input, window.output_path_input, window.exe_name_input):
+            assert field.text() == ""
+        assert not window.appened_py_version.isChecked()
+        assert window.datetime_format is None
+        assert window.name_mode == "folder"
+        assert window.console_mode == "windowed"
+        assert not window.build_btn.isEnabled()
+        assert not window.delete_selected_build_setup_action.isEnabled()
+        assert window.saved_build_setups == saved_setups
+        assert window.environment_sync_controller.serialize_profiles() == profiles
+        assert all(window.state_data.get(key, []) == value for key, value in recents.items())
+        assert all(not window.python_section_nav.item(i).flags() & Qt.ItemIsEnabled
+                   for i in range(1, 6))
+        # Activation still works when New setup is already selected.
+        window.script_path_input.set_display_path(str(script))
+        window.saved_build_setup_dropdown.activated.emit(0)
+        assert window.script_path_input.text() == ""
+        script.unlink()
+        sidebar.setCurrentIndex(1)
+        sidebar.activated.emit(1)
+        assert "missing file" in window.status_label.toPlainText()
+        assert window.script_path_input.text() == ""
+        assert window.python_section_nav.currentRow() == 0
+        assert sidebar.currentIndex() == window.saved_build_setup_dropdown.currentIndex() == 0
+        script.write_text("test", encoding="utf-8")
     finally:
         window._is_closing = True
         window.close()
@@ -156,6 +223,9 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
 
     reopened = EXEBuilderApp()
     try:
+        assert reopened.python_section_nav.currentRow() == 0
+        assert reopened.script_path_input.text() == ""
+        reopened.saved_build_setup_dropdown.setCurrentIndex(1)
         assert reopened.exe_name_input.text() == "Audio Book"
         assert reopened.saved_build_setup_dropdown.count() == 2
         reopened.output_path_input.set_display_path(str(alternate_output))
@@ -171,6 +241,9 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         reopened._confirm_delete_saved_build_setup = lambda _name: True
         reopened._delete_selected_build_setup()
         assert reopened.saved_build_setup_dropdown.count() == 1
+        assert reopened.python_sidebar_setup_dropdown.count() == 1
+        assert reopened.python_sidebar_setup_dropdown.currentIndex() == 0
+        assert reopened.python_sidebar_setup_dropdown.isEnabled()
         assert not reopened.delete_build_setup_btn.isEnabled()
         assert reopened.save_build_setup_btn.isEnabled()
         assert json.loads(saved_file.read_text())["saved_build_setups"] == []
@@ -431,6 +504,8 @@ def test_export_import_saved_setups_are_portable_and_mode_specific(monkeypatch, 
         )
         window._import_saved_build_setups("python")
         assert window.saved_build_setups == [normalize_setup(python_setup, "python")]
+        assert window.python_sidebar_setup_dropdown.count() == window.saved_build_setup_dropdown.count() == 2
+        assert window.python_sidebar_setup_dropdown.currentIndex() == window.saved_build_setup_dropdown.currentIndex()
         assert qcolor_name(Colors.SUCCESS) in window.status_label.styleSheet()
         assert scheduled_resets[-1][0] == 3000
         python_refreshes = []

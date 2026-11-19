@@ -1585,6 +1585,24 @@ class EXEBuilderApp(QWidget):
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             python_mode_selector_layout.addWidget(button)
         sidebar_layout.addWidget(self.python_mode_selector)
+        self.python_sidebar_setup_dropdown = QComboBox()
+        self.python_sidebar_setup_dropdown.setAccessibleName("Python saved build setups")
+        self.python_sidebar_setup_dropdown.setFixedSize(
+            NAVIGATION_SIDEBAR_WIDTH - 20, SAVED_SETUP_CONTROL_HEIGHT
+        )
+        self.python_sidebar_setup_dropdown.setFont(self.saved_build_setup_dropdown.font())
+        self.python_sidebar_setup_dropdown.setStyleSheet(SAVED_SETUP_COMBO_BOX_STYLE)
+        self.python_sidebar_setup_dropdown.view().setFont(
+            self.saved_build_setup_dropdown.font()
+        )
+        self.python_sidebar_setup_dropdown.setModel(self.saved_build_setup_dropdown.model())
+        self.python_sidebar_setup_dropdown.view().setMinimumWidth(
+            PYTHON_SAVED_SETUP_DROPDOWN_WIDTH
+        )
+        self.python_sidebar_setup_dropdown.activated.connect(
+            self._activate_sidebar_build_setup
+        )
+        sidebar_layout.addWidget(self.python_sidebar_setup_dropdown)
         sidebar_layout.addWidget(self.python_section_nav, 1)
 
         shell = QWidget()
@@ -1632,7 +1650,7 @@ class EXEBuilderApp(QWidget):
         summary_layout.setSpacing(5)
 
         self.saved_build_setup_dropdown = QComboBox()
-        self.saved_build_setup_dropdown.addItem("Saved build setups")
+        self.saved_build_setup_dropdown.addItem("New setup")
         self.saved_build_setup_dropdown.setAccessibleName("Saved build setups")
         self.saved_build_setup_dropdown.setFixedSize(
             PYTHON_SAVED_SETUP_DROPDOWN_WIDTH, SAVED_SETUP_CONTROL_HEIGHT
@@ -1642,6 +1660,9 @@ class EXEBuilderApp(QWidget):
         self.saved_build_setup_dropdown.view().setFont(QFont("Rubik UI", 12, QFont.Bold))
         self.saved_build_setup_dropdown.currentIndexChanged.connect(
             self._load_selected_build_setup
+        )
+        self.saved_build_setup_dropdown.activated.connect(
+            lambda index: self._new_python_build_setup() if index == 0 else None
         )
         self.save_build_setup_btn = QPushButton("Save setup")
         self.save_build_setup_btn.setAccessibleName("Save current build setup")
@@ -1809,10 +1830,7 @@ class EXEBuilderApp(QWidget):
         previous = dropdown.blockSignals(True)
         try:
             dropdown.clear()
-            dropdown.addItem("Saved build setups")
-            placeholder = dropdown.model().item(0)
-            if placeholder is not None:
-                placeholder.setEnabled(False)
+            dropdown.addItem("New setup")
             for index, setup in enumerate(self.saved_build_setups):
                 if not isinstance(setup, dict):
                     continue
@@ -1826,6 +1844,11 @@ class EXEBuilderApp(QWidget):
                     str(setup.get(key, "")) for key in
                     ("interpreter", "script", "output", "icon")
                 ), Qt.UserRole + 1)
+                dropdown.setItemData(
+                    dropdown.count() - 1,
+                    label + "\n" + dropdown.itemData(dropdown.count() - 1, Qt.UserRole + 1),
+                    Qt.ToolTipRole,
+                )
             dropdown.setCurrentIndex(0)
         finally:
             dropdown.blockSignals(previous)
@@ -1843,8 +1866,11 @@ class EXEBuilderApp(QWidget):
             and current_setup not in self.saved_build_setups
         )
         self.saved_build_setup_dropdown.setEnabled(
-            not busy and self.saved_build_setup_dropdown.count() > 1
+            not busy
         )
+        sidebar_dropdown = getattr(self, "python_sidebar_setup_dropdown", None)
+        if sidebar_dropdown is not None:
+            sidebar_dropdown.setEnabled(not busy)
         has_saved_setups = self.saved_build_setup_dropdown.count() > 1
         self.delete_build_setup_btn.setEnabled(not busy and has_saved_setups)
         self.delete_selected_build_setup_action.setEnabled(
@@ -1867,10 +1893,18 @@ class EXEBuilderApp(QWidget):
                     and self.saved_build_setups[setup_index] == current_setup):
                 matching_index = dropdown_index
                 break
-        if dropdown.currentIndex() != matching_index:
-            previous = dropdown.blockSignals(True)
-            dropdown.setCurrentIndex(matching_index)
-            dropdown.blockSignals(previous)
+        for control in (dropdown, getattr(self, "python_sidebar_setup_dropdown", None)):
+            if control is not None:
+                previous = control.blockSignals(True)
+                control.setCurrentIndex(matching_index)
+                control.setToolTip(control.itemData(matching_index, Qt.ToolTipRole) or "New setup")
+                control.blockSignals(previous)
+
+    def _activate_sidebar_build_setup(self, index):
+        if index == 0:
+            self._new_python_build_setup()
+        else:
+            self._load_selected_build_setup(index)
 
     def _create_saved_setups_backup_controls(self, mode):
         """Create portable saved-setup import and export controls for a mode."""
@@ -2573,6 +2607,52 @@ class EXEBuilderApp(QWidget):
         self.validator.update_ui_state()
         self.state_ctrl.save_python_state()
         self._update_saved_build_setup_controls()
+
+    def _new_python_build_setup(self):
+        """Start a fresh Python draft without changing saved setups or recents."""
+        if self.building or self.environment_sync_controller.is_running:
+            self._update_saved_build_setup_controls()
+            return
+        widgets = (
+            self.python_entry_input, self.icon_path_input, self.script_path_input,
+            self.output_path_input, self.exe_name_input, self.date_time_dropdown,
+            self.appened_py_version,
+        )
+        previous_loading = self._loading_state
+        self._loading_state = True
+        blocked = [(widget, widget.blockSignals(True)) for widget in widgets]
+        try:
+            for field in widgets[:4]:
+                field.set_display_path("")
+            self.exe_name_input.clear()
+            self.python_interpreter_path = self.python_path = ""
+            self.icon_path = self.script_path = self.output_path = self.exe_name = ""
+            self.entry_script = self.project_root = None
+            self.interpreter_user_cleared = True
+            self.icon_user_cleared = self.script_user_cleared = True
+            self.exe_name_user_modified = False
+            self.name_mode = "folder"
+            self.console_mode = "windowed"
+            self.datetime_format = None
+            self.append_datetime = self.append_py_version = False
+            self.mass_datetime_build_selected = False
+            self.date_time_dropdown.setCurrentIndex(
+                self.date_time_dropdown.findText(NO_DATETIME_LABEL)
+            )
+            self.appened_py_version.setChecked(False)
+            self.workflow_controller.restore_controls()
+            self._completed_python_steps = set()
+        finally:
+            for widget, previous in blocked:
+                widget.blockSignals(previous)
+            self._loading_state = previous_loading
+        self._update_icon_continue_button()
+        self.validator.validation_status_message()
+        self.validator.update_ui_state()
+        self._update_python_navigation()
+        self.python_section_nav.setCurrentRow(0)
+        self._update_saved_build_setup_controls()
+        self.state_ctrl.save_python_state()
 
     def _delete_selected_build_setup(self):
         index = self.saved_build_setup_dropdown.currentIndex()
