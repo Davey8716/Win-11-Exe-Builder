@@ -1,9 +1,10 @@
 from pathlib import Path
+import sys
 import time
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication, QPushButton, QLineEdit
 from PySide6.QtTest import QTest
 
 from exe_builder.installer.panel import InstallerPanel
@@ -23,7 +24,10 @@ def wait_validation(panel):
 @pytest.fixture
 def panel(tmp_path):
     app = QApplication.instance() or QApplication([])
-    host = Mock(building=False, build_mode="installer", _installer_close_pending=False)
+    host = Mock(building=False, build_mode="installer", _installer_close_pending=False,
+                python_interpreter_path=sys.executable)
+    host.python_entry_input = QLineEdit(sys.executable)
+    host.python_entry_input.textChanged.connect(lambda text: setattr(host, "python_interpreter_path", text))
     widget = InstallerPanel(host, PresetStore(tmp_path / "presets"))
     widget.resize(850, 866)
     wait_validation(widget)
@@ -44,6 +48,25 @@ def populate(panel, tmp_path):
     panel.refresh()
     wait_validation(panel)
     return exe
+
+
+def test_python_selection_invalidates_readiness_and_updates_summary(panel, tmp_path):
+    populate(panel, tmp_path)
+    assert panel.finish_page.build_button.isEnabled()
+    assert sys.executable in panel.compiler_page.python_label.text()
+    panel.host.python_entry_input.clear()
+    assert panel._validation_pending
+    assert not panel.finish_page.build_button.isEnabled()
+    panel.refresh()
+    wait_validation(panel)
+    assert "Select a Python interpreter" in panel.build_error()
+    panel.host.python_entry_input.setText(sys.executable)
+    panel.refresh()
+    wait_validation(panel)
+    panel.nav.setCurrentRow(9)
+    assert panel.finish_page.build_button.isEnabled()
+    assert sys.executable in panel.finish_page.summary.toPlainText()
+    assert panel.python_version in panel.finish_page.summary.toPlainText()
 
 
 def test_compiler_short_fields_keep_compact_widths_in_panel(panel):
@@ -164,7 +187,7 @@ def test_guided_progression_and_readiness(panel, tmp_path):
 
 
 def test_build_validation_uses_neutral_colour_before_result(panel, tmp_path, monkeypatch):
-    monkeypatch.setattr("exe_builder.installer.validation.importlib.util.find_spec", lambda name: object())
+    monkeypatch.setattr("exe_builder.installer.validation.probe_python", lambda python: "3.14.10")
     populate(panel, tmp_path)
     panel._reachable = 9
     panel.nav.setCurrentRow(9)
@@ -187,7 +210,9 @@ def test_dependencies_and_missing_supporting_files_block_build(panel, tmp_path, 
     assert panel._errors[3]
     assert not panel.finish_page.build_button.isEnabled()
     panel.files_page.files_list.clear()
-    monkeypatch.setattr("exe_builder.installer.validation.importlib.util.find_spec", lambda name: None)
+    def missing_dependencies(python):
+        raise ValueError("Install PyInstaller, cryptography in the selected Python.")
+    monkeypatch.setattr("exe_builder.installer.validation.probe_python", missing_dependencies)
     panel.refresh()
     wait_validation(panel)
     assert "Install PyInstaller, cryptography" in panel.build_error()

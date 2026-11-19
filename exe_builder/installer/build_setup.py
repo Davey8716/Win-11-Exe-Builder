@@ -1,22 +1,19 @@
 """Asynchronous standalone installer packaging. No Inno Setup dependency."""
 import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import threading
+import time
 import zipfile
 
 from PySide6.QtCore import QThread, Signal
 
-from .payload import encode_payload
-
-
-ROOT = Path(__file__).resolve().parent
+from .build_environment import probe_python, validate_resources, runtime_root, resource_root
+from exe_builder.build.external_python import external_python_environment
 
 
 class BuildCancelled(Exception):
@@ -84,9 +81,10 @@ class BuildThread(QThread):
         self.check_cancelled()
         c.validate()
         self.report_progress(1)
-        for module in ("PyInstaller", "cryptography"):
-            if importlib.util.find_spec(module) is None:
-                raise ValueError(f"Missing {module}. Install requirements-installer.txt in the Python environment running EXE Builder.")
+        validate_resources()
+        version = probe_python(c.build_python)
+        self.log.emit(f"Build Python: {c.build_python} (Python {version})")
+        root = runtime_root()
         with tempfile.TemporaryDirectory(prefix="exe-setup-build-") as temporary:
             work = Path(temporary)
             bundle = work / "bundle"
@@ -94,7 +92,7 @@ class BuildThread(QThread):
             theme_assets = work / "theme_assets"
             theme_assets.mkdir()
             for name in ("check_black.svg", "check_disabled.svg", "scroll_up_white.svg", "scroll_down_white.svg"):
-                shutil.copyfile(ROOT.parents[1] / "Icons" / name, theme_assets / name)
+                shutil.copyfile(resource_root() / "Icons" / name, theme_assets / name)
             theme_data = ["--add-data", f"{theme_assets}{os.pathsep}theme_assets"]
             manifest = c.manifest()
             self.stage.emit("Packaging application files...")
@@ -118,8 +116,38 @@ class BuildThread(QThread):
             self.check_cancelled()
             self.report_progress(15)
             self.stage.emit("Preparing application payload...")
-            data, security = encode_payload((work / "files.zip").read_bytes(), c.password, c.encrypt)
-            (bundle / "payload.bin").write_bytes(data)
+            if c.password:
+                # Keep all optional dependencies in the selected interpreter.
+                # Passwords travel through stdin, never command-line arguments/logs.
+                with external_python_environment() as environment:
+                    encoder = subprocess.Popen(
+                        [c.build_python, "-I", str(root / "payload.py"), str(work / "files.zip"),
+                         str(bundle / "payload.bin"), str(work / "security.json")],
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                        env=environment, creationflags=subprocess.CREATE_NO_WINDOW)
+                try:
+                    deadline = time.monotonic() + 60
+                    options = json.dumps({"password": c.password, "encrypt": c.encrypt}).encode("utf-8")
+                    while True:
+                        self.check_cancelled()
+                        try:
+                            encoder.communicate(options, timeout=0.2)
+                            break
+                        except subprocess.TimeoutExpired:
+                            options = None
+                            if time.monotonic() >= deadline:
+                                raise RuntimeError("Preparing the password-protected payload timed out.")
+                except BaseException:
+                    encoder.kill()
+                    encoder.communicate()
+                    raise
+                if encoder.returncode:
+                    raise RuntimeError("Could not prepare the password-protected payload using the selected Python.")
+                security = json.loads((work / "security.json").read_text(encoding="utf-8"))
+            else:
+                shutil.copyfile(work / "files.zip", bundle / "payload.bin")
+                security = {}
+            self.check_cancelled()
             manifest["security"] = security
             manifest["files"] = hashes
             manifest["documents"] = {}
@@ -129,22 +157,22 @@ class BuildThread(QThread):
                     shutil.copyfile(source, bundle / filename)
                     manifest["documents"][kind] = filename
             (bundle / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
-            shutil.copyfile(ROOT / "install_worker.ps1", bundle / "install_worker.ps1")
+            shutil.copyfile(root / "install_worker.ps1", bundle / "install_worker.ps1")
             self.report_progress(20)
             if c.uninstaller["enabled"]:
                 self._compiler_range = (20, 55)
                 self.stage.emit("Building graphical uninstaller...")
                 identity = work / "uninstall_identity.json"
                 identity.write_text(json.dumps({"app_id": c.app_id}), encoding="utf-8")
-                uninstall_command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
+                uninstall_command = [c.build_python, "-m", "PyInstaller", "--noconfirm", "--clean",
                                      "--onefile", "--windowed", "--noupx", "--name", "Uninstall",
                                      "--distpath", str(bundle), "--workpath", str(work / "uninstall-build"),
-                                     "--specpath", str(work), "--paths", str(ROOT),
+                                     "--specpath", str(work), "--paths", str(root),
                                      "--add-data", f"{identity}{os.pathsep}."]
                 uninstall_command += theme_data
                 if c.icon:
                     uninstall_command += ["--icon", c.icon]
-                uninstall_command += [str(ROOT / "uninstaller_runtime.py")]
+                uninstall_command += [str(root / "uninstaller_runtime.py")]
                 self.run_compiler(uninstall_command, work, work / "uninstall-build.log")
                 uninstaller = bundle / "Uninstall.exe"
                 if not uninstaller.is_file() or uninstaller.read_bytes()[:2] != b"MZ":
@@ -152,10 +180,10 @@ class BuildThread(QThread):
                 self.report_progress(55)
             self._compiler_range = (55 if c.uninstaller["enabled"] else 20, 95)
             self.stage.emit("Building standalone setup EXE (this can take a few minutes)...")
-            command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
+            command = [c.build_python, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
                        "--windowed", "--noupx", "--name", "Setup", "--distpath", str(work / "dist"),
                        "--workpath", str(work / "build"), "--specpath", str(work),
-                       "--paths", str(ROOT), "--add-data", f"{bundle}{os.pathsep}bundle"]
+                       "--paths", str(root), "--add-data", f"{bundle}{os.pathsep}bundle"]
             command += theme_data
             if c.icon:
                 command += ["--icon", c.icon]
@@ -171,7 +199,7 @@ class BuildThread(QThread):
                         "FileVersion": c.version, "OriginalFilename": c.filename + ".exe",
                     }.items()) + "])]), VarFileInfo([VarStruct('Translation', [1033,1200])])])",
                 encoding="utf-8")
-            command += ["--version-file", str(version_file), str(ROOT / "installer_runtime.py")]
+            command += ["--version-file", str(version_file), str(root / "installer_runtime.py")]
             log_file = work / "build.log"
             self.run_compiler(command, work, log_file)
             self.check_cancelled()
@@ -202,10 +230,11 @@ class BuildThread(QThread):
             return c.output
 
     def run_compiler(self, command, work, log_file):
-        environment = dict(os.environ, PYINSTALLER_CONFIG_DIR=str(work / "cache"))
         with log_file.open("w", encoding="utf-8") as log_output:
-            process = subprocess.Popen(command, cwd=work, stdout=log_output, stderr=subprocess.STDOUT,
-                                       env=environment, creationflags=subprocess.CREATE_NO_WINDOW)
+            with external_python_environment() as environment:
+                environment["PYINSTALLER_CONFIG_DIR"] = str(work / "cache")
+                process = subprocess.Popen(command, cwd=work, stdout=log_output, stderr=subprocess.STDOUT,
+                                           env=environment, creationflags=subprocess.CREATE_NO_WINDOW)
             position = 0
             while process.poll() is None:
                 if self.stop_requested.wait(0.15):

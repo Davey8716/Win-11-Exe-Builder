@@ -41,3 +41,14 @@ def decode_payload(data, security, password=""):
     if not hmac.compare_digest(verifier, security["verifier"]):
         raise ValueError("Incorrect password.")
     return data
+
+
+if __name__ == "__main__":
+    import json
+    from pathlib import Path
+    import sys
+
+    options = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    data, security = encode_payload(Path(sys.argv[1]).read_bytes(), options["password"], options["encrypt"])
+    Path(sys.argv[2]).write_bytes(data)
+    Path(sys.argv[3]).write_text(json.dumps(security), encoding="utf-8")

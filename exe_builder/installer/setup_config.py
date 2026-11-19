@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 import uuid
+import sys
 from PySide6.QtCore import QStandardPaths
 
 
@@ -46,6 +47,7 @@ class SetupConfig:
     icon: str = ""
     password: str = field(default="", repr=False)
     encrypt: bool = False
+    build_python: str = field(default_factory=lambda: "" if getattr(sys, "frozen", False) else sys.executable)
 
     @property
     def output(self):
@@ -161,7 +163,9 @@ class SetupConfig:
     def from_window(cls, w):
         i, f, s, d, m, c = (w.info_page, w.folder_page, w.shortcuts_page,
                             w.documentation_page, w.install_mode_page, w.compiler_page)
+        selected_python = getattr(w.host, "python_interpreter_path", "")
         return cls(name=i.name_input.text().strip(), version=i.version_input.text().strip(),
+                   build_python=selected_python.strip() if isinstance(selected_python, str) else "",
                    publisher=i.publisher_input.text().strip(), website=i.website_input.text().strip(),
                    executable=w.files_page.executable_input.text().strip(), files=w.files_page.selected_entries(),
                    location=f.location_input.currentIndex(), custom_location=f.custom_input.text().strip(),

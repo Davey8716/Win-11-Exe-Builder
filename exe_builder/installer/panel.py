@@ -39,6 +39,7 @@ class InstallerPanel(QWidget):
         self.validation = ValidationCoordinator(self)
         self.validation.completed.connect(self._validation_completed)
         self._build_error = "Checking installer settings..."
+        self.python_version = ""
         self.setObjectName("installerPanel")
         self.setStyleSheet(
             installer_stylesheet()
@@ -203,6 +204,9 @@ class InstallerPanel(QWidget):
         self.refresh_timer.setSingleShot(True)
         self.refresh_timer.setInterval(120)
         self.refresh_timer.timeout.connect(self.refresh)
+        python_input = getattr(host, "python_entry_input", None)
+        if isinstance(python_input, QLineEdit):
+            python_input.textChanged.connect(self.settings_changed)
         for _, content in self.sections[1:9]:
             for field in content.findChildren(QLineEdit):
                 field.textChanged.connect(self.settings_changed)
@@ -226,6 +230,7 @@ class InstallerPanel(QWidget):
 
     def _mark_validation_pending(self):
         self._validation_pending = True
+        self.python_version = ""
         self._build_error = PENDING
         self.finish_page.build_button.setEnabled(False)
         for button in self.continue_buttons:
@@ -243,7 +248,10 @@ class InstallerPanel(QWidget):
         self.refresh_timer.stop()
         self._mark_validation_pending()
         self._render_validation()
-        self.validation.request(SetupConfig.from_window(self), self.compiler_page.needs_password(),
+        config = SetupConfig.from_window(self)
+        self.compiler_page.python_label.setText("Build Python: " + (config.build_python or
+            "select an interpreter in Python EXE Builder."))
+        self.validation.request(config, self.compiler_page.needs_password(),
                                 self.finish_page.output, purpose)
         diagnostics = getattr(self, "diagnostics", None)
         if diagnostics:
@@ -253,6 +261,12 @@ class InstallerPanel(QWidget):
         self._validation_pending = False
         self._errors = result.errors
         self._build_error = result.build_error
+        self.python_version = result.python_version
+        self.compiler_page.python_label.setText(
+            "Build Python: " + (result.config.build_python or "not selected")
+            + (" (Python " + result.python_version + ")" if result.python_version else ""))
+        if self.nav.currentRow() == 9 and not self.finish_page.busy:
+            self.finish_page.summary.setPlainText(self.finish_page.summary_text(result.config))
         self.finish_page.artifact_exists = result.artifact_exists
         self.documentation_page.validation_label.setText(self._errors[6])
         self.compiler_page.validation_label.setText(self._errors[8])

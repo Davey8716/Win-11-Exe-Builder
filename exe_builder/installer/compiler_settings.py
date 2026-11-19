@@ -27,6 +27,10 @@ class CompilerSettingsPage(QWidget):
         )
         intro.setWordWrap(True)
         layout.addWidget(intro)
+        self.python_label = QLabel("Build Python: select an interpreter in Python EXE Builder.")
+        self.python_label.setWordWrap(True)
+        self.python_label.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.python_label)
         layout.addSpacing(6)
 
         self.output_folder_input = self.add_field(
