@@ -115,28 +115,79 @@ def test_website_shortcut_address_syncs_and_survives_preset_restore(panel):
     assert shortcuts.website_input.text() == "https://example.com/support"
 
 
-def test_encryption_checkbox_requires_password_and_remembers_choice(panel):
+@pytest.mark.parametrize("height", [650, 866])
+def test_password_checkbox_keeps_compiler_layout_stable(panel, height, tmp_path, monkeypatch):
+    monkeypatch.setattr("exe_builder.installer.validation.probe_python", lambda _: "3.14.0")
+    populate(panel, tmp_path)
+    panel.resize(850, height)
+    panel._reachable = 9
+    panel.show()
+    panel.nav.setCurrentRow(8)
+    QApplication.processEvents()
+    compiler = panel.compiler_page
+    fields = (compiler.filename_input, compiler.icon_input, compiler.password_input,
+              compiler.password_visibility_button, compiler.encrypt_files)
+
+    def geometry():
+        scroll = panel.pages.currentWidget()
+        return ([field.geometry().getRect() for field in fields],
+                scroll.verticalScrollBar().value(), scroll.verticalScrollBar().maximum())
+
+    before = geometry()
+
+    def slow_probe(_):
+        time.sleep(0.3)
+        return "3.14.0"
+
+    monkeypatch.setattr("exe_builder.installer.validation.probe_python", slow_probe)
+    for checked in (True, False, True, False):
+        compiler.encrypt_files.click()
+        assert compiler.encrypt_files.isChecked() is checked
+        QApplication.processEvents()
+        QTest.qWait(20)
+        assert geometry() == before
+        QTest.qWait(150)
+        assert geometry() == before
+        wait_validation(panel)
+        QApplication.processEvents()
+        assert geometry() == before
+    panel.hide()
+
+
+def test_encryption_checkbox_controls_password_entry_and_visibility(panel):
+    from exe_builder.installer.setup_config import SetupConfig
+
     compiler = panel.compiler_page
     assert not compiler.encrypt_files.isChecked()
-    assert not compiler.encrypt_files.isEnabled()
-    compiler.password_input.setText("secret")
     assert compiler.encrypt_files.isEnabled()
-    assert compiler.encrypt_files.isChecked()
-    compiler.password_input.clear()
-    assert not compiler.encrypt_files.isEnabled()
-    assert not compiler.encrypt_files.isChecked()
-    assert capture_settings(panel)["compiler_page.encrypt_files"] is True
+    assert not compiler.password_input.isEnabled()
+    assert not compiler.password_visibility_button.isEnabled()
+    compiler.encrypt_files.click()
+    assert compiler.password_input.isEnabled()
+    assert compiler.password_visibility_button.isEnabled()
+    assert not SetupConfig.from_window(panel).encrypt
     compiler.password_input.setText("secret")
     assert compiler.encrypt_files.isChecked()
-    compiler.encrypt_files.setChecked(False)
+    assert SetupConfig.from_window(panel).encrypt
+    compiler.password_visibility_button.click()
+    assert compiler.password_input.echoMode() == QLineEdit.EchoMode.Normal
+    compiler.password_input.clear()
+    assert compiler.encrypt_files.isChecked()
     compiler.password_input.setText("edited secret")
+    compiler.encrypt_files.click()
     assert not compiler.encrypt_files.isChecked()
-    compiler.password_input.clear()
-    assert not compiler.encrypt_files.isChecked()
+    assert not compiler.password_input.isEnabled()
+    assert not compiler.password_visibility_button.isEnabled()
+    assert compiler.password_input.text() == ""
+    assert not compiler.password_visibility_button.isChecked()
+    assert compiler.password_input.echoMode() == QLineEdit.EchoMode.Password
+    assert SetupConfig.from_window(panel).password == ""
+    assert not SetupConfig.from_window(panel).encrypt
     assert capture_settings(panel)["compiler_page.encrypt_files"] is False
-    compiler.password_input.setText("replacement")
-    assert compiler.encrypt_files.isEnabled()
-    assert not compiler.encrypt_files.isChecked()
+    compiler.encrypt_files.click()
+    assert compiler.password_input.isEnabled()
+    assert compiler.password_visibility_button.isEnabled()
+    assert compiler.password_input.text() == ""
 
 
 @pytest.mark.parametrize("encrypted", [False, True])
@@ -145,22 +196,39 @@ def test_saved_encryption_choice_waits_for_password_reentry(panel, encrypted):
     from exe_builder.installer.setup_config import SetupConfig
 
     compiler = panel.compiler_page
+    compiler.encrypt_files.setChecked(True)
     compiler.password_input.setText("secret")
-    compiler.encrypt_files.setChecked(encrypted)
     settings = capture_settings(panel)
+    # Older presets can require a password without payload encryption.
+    settings["compiler_page.encrypt_files"] = encrypted
     assert "secret" not in str(settings)
+    compiler.password_visibility_button.click()
     restore_settings(panel, settings)
     wait_validation(panel)
     assert compiler.needs_password()
-    assert not compiler.encrypt_files.isEnabled()
-    assert not compiler.encrypt_files.isChecked()
+    assert compiler.encrypt_files.isEnabled()
+    assert compiler.encrypt_files.isChecked() is encrypted
+    assert compiler.password_input.isEnabled() is encrypted
+    assert compiler.password_visibility_button.isEnabled() is encrypted
+    assert not compiler.password_visibility_button.isChecked()
+    assert compiler.password_input.echoMode() == QLineEdit.EchoMode.Password
     assert capture_settings(panel)["compiler_page.encrypt_files"] is encrypted
     assert not SetupConfig.from_window(panel).encrypt
     assert ("Yes (after password re-entry)" in panel.finish_page.summary.toPlainText()) is encrypted
+    compiler.encrypt_files.setChecked(True)
     compiler.password_input.setText("reentered")
     assert compiler.encrypt_files.isEnabled()
-    assert compiler.encrypt_files.isChecked() is encrypted
-    assert SetupConfig.from_window(panel).encrypt is encrypted
+    assert compiler.encrypt_files.isChecked()
+    assert SetupConfig.from_window(panel).encrypt
+    compiler.encrypt_files.click()
+    assert not compiler.needs_password()
+    assert not capture_settings(panel)["password_required"]
+    assert SetupConfig.from_window(panel).password == ""
+    restore_settings(panel, settings)
+    compiler.encrypt_files.setChecked(True)
+    compiler.encrypt_files.click()
+    assert not compiler.needs_password()
+    assert not capture_settings(panel)["password_required"]
 
 
 def test_guided_progression_and_readiness(panel, tmp_path):
@@ -221,6 +289,7 @@ def test_dependencies_and_missing_supporting_files_block_build(panel, tmp_path, 
 
 def test_legacy_presets_keep_password_private_and_restore_progress(panel, tmp_path):
     populate(panel, tmp_path)
+    panel.compiler_page.encrypt_files.setChecked(True)
     panel.compiler_page.password_input.setText("secret")
     settings = capture_settings(panel)
     assert "secret" not in str(settings)

@@ -40,6 +40,7 @@ class InstallerPanel(QWidget):
         self.validation.completed.connect(self._validation_completed)
         self._build_error = "Checking installer settings..."
         self.python_version = ""
+        self._displayed_build_python = None
         self.setObjectName("installerPanel")
         self.setStyleSheet(
             installer_stylesheet()
@@ -249,8 +250,11 @@ class InstallerPanel(QWidget):
         self._mark_validation_pending()
         self._render_validation()
         config = SetupConfig.from_window(self)
-        self.compiler_page.python_label.setText("Build Python: " + (config.build_python or
-            "select an interpreter in Python EXE Builder."))
+        # Keep the version line in place while rechecking the same interpreter.
+        if config.build_python != self._displayed_build_python:
+            self._displayed_build_python = config.build_python
+            self.compiler_page.python_label.setText("Build Python: " + (config.build_python or
+                "select an interpreter in Python EXE Builder."))
         self.validation.request(config, self.compiler_page.needs_password(),
                                 self.finish_page.output, purpose)
         diagnostics = getattr(self, "diagnostics", None)
@@ -262,6 +266,7 @@ class InstallerPanel(QWidget):
         self._errors = result.errors
         self._build_error = result.build_error
         self.python_version = result.python_version
+        self._displayed_build_python = result.config.build_python
         self.compiler_page.python_label.setText(
             "Build Python: " + (result.config.build_python or "not selected")
             + (" (Python " + result.python_version + ")" if result.python_version else ""))

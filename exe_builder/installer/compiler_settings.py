@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from PySide6.QtCore import QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton,
@@ -57,15 +57,14 @@ class CompilerSettingsPage(QWidget):
         self.password_visibility_button.setIconSize(QSize(20, 20))
         self.password_visibility_button.toggled.connect(self.set_password_visible)
         self.password_input = self.add_field(
-            layout, "Password required to run setup (optional)", "Leave empty for no password",
+            layout, "Password required to run setup (optional)", "Enter setup encryption password",
             trailing_widget=self.password_visibility_button,
         )
         self.set_password_visible(False)
         self.apply_compact_field_widths()
         self.saved_password_required = False
-        self.encrypt_preference = True
+        self.encrypt_preference = False
         self.encrypt_files = QCheckBox("Also use this password to encrypt the packaged application files")
-        self.encrypt_files.setEnabled(False)
         self.encrypt_files.toggled.connect(self.remember_encryption_preference)
         self.password_input.textChanged.connect(self.update_password_state)
         layout.addWidget(self.encrypt_files)
@@ -79,6 +78,7 @@ class CompilerSettingsPage(QWidget):
         layout.addStretch()
         for field in (self.output_folder_input, self.filename_input, self.icon_input, self.password_input):
             field.textChanged.connect(self.update_validation)
+        self.update_password_state()
 
     def needs_password(self):
         return (self.saved_password_required and not self.remove_password_requirement.isChecked()
@@ -102,17 +102,21 @@ class CompilerSettingsPage(QWidget):
         self.password_visibility_button.setIcon(QIcon(pixmap))
 
     def update_password_state(self):
-        has_password = bool(self.password_input.text())
-        blocker = QSignalBlocker(self.encrypt_files)
-        self.encrypt_files.setChecked(has_password and self.encrypt_preference)
-        self.encrypt_files.setEnabled(has_password)
-        del blocker
+        enabled = self.encrypt_files.isChecked()
+        self.password_input.setEnabled(enabled)
+        self.password_visibility_button.setEnabled(enabled)
+        if not enabled:
+            self.password_input.clear()
+            self.password_visibility_button.setChecked(False)
+            self.set_password_visible(False)
         self.remove_password_requirement.setVisible(self.saved_password_required)
         self.update_validation()
 
     def remember_encryption_preference(self, checked):
-        if self.password_input.text():
-            self.encrypt_preference = checked
+        self.encrypt_preference = checked
+        if not checked and self.saved_password_required:
+            self.remove_password_requirement.setChecked(True)
+        self.update_password_state()
 
     def apply_compact_field_widths(self):
         for field in (self.filename_input, self.password_input):
@@ -186,4 +190,5 @@ class CompilerSettingsPage(QWidget):
         return not self.validation_message()
 
     def update_validation(self):
-        self.validation_label.setText("Checking installer settings..." if self.defer_validation else self.validation_message())
+        if not self.defer_validation:
+            self.validation_label.setText(self.validation_message())
