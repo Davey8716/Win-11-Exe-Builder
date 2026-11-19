@@ -10,8 +10,9 @@ from PySide6.QtWidgets import (
 class CompilerSettingsPage(QWidget):
     output_folder_committed = Signal()
 
-    def __init__(self):
+    def __init__(self, defer_validation=False):
         super().__init__()
+        self.defer_validation = defer_validation
         self.setObjectName("compilerSettingsPage")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QVBoxLayout(self)
@@ -139,4 +140,4 @@ class CompilerSettingsPage(QWidget):
         return not self.validation_message()
 
     def update_validation(self):
-        self.validation_label.setText(self.validation_message())
+        self.validation_label.setText("Checking installer settings..." if self.defer_validation else self.validation_message())

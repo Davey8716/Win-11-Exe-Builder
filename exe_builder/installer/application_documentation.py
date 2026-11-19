@@ -7,8 +7,9 @@ from PySide6.QtWidgets import (
 
 
 class ApplicationDocumentationPage(QWidget):
-    def __init__(self):
+    def __init__(self, defer_validation=False):
         super().__init__()
+        self.defer_validation = defer_validation
         self.setObjectName("applicationDocumentationPage")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QVBoxLayout(self)
@@ -61,5 +62,8 @@ class ApplicationDocumentationPage(QWidget):
         ) for field in (self.license_input, self.before_input, self.after_input))
 
     def update_validation(self):
+        if self.defer_validation:
+            self.validation_label.setText("Checking installer settings...")
+            return
         self.validation_label.setText("" if self.is_complete() else
                                       "Choose an existing .txt or .rtf file, or clear the field to skip it.")

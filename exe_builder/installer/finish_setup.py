@@ -53,6 +53,7 @@ class FinishSetupPage(QWidget):
         self.window = window
         self.worker = None
         self.output = None
+        self.artifact_exists = False
         self.outcome = None
         self.setObjectName("finishSetupPage")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -117,7 +118,7 @@ class FinishSetupPage(QWidget):
     def busy(self):
         return self.worker is not None and self.worker.isRunning()
 
-    def prepare(self):
+    def prepare(self, build_error=None):
         try:
             config = SetupConfig.from_window(self.window)
             self.summary.setText(self.summary_text(config))
@@ -129,9 +130,15 @@ class FinishSetupPage(QWidget):
             self.progress.setRange(0, 1)
             self.progress.setValue(0)
         self.build_button.setText("Build Again" if self.output else "Build Setup")
-        self.update_actions()
+        self.update_actions(build_error=build_error)
 
     def summary_text(self, config):
+        # Display paths without resolving them on a potentially slow filesystem.
+        from PySide6.QtCore import QStandardPaths
+        output_folder = Path(config.output_folder or QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DesktopLocation))
+        output = output_folder / (config.filename + ".exe")
+
         def value(text):
             return text or "Not specified"
 
@@ -188,10 +195,10 @@ class FinishSetupPage(QWidget):
                 f"Ask for install mode at startup: {yes_no(config.ask_mode)}",
             ]),
             ("Compiler Settings", [
-                f"Output folder: {config.output.parent}"
+                f"Output folder: {output_folder}"
                 + (" (default)" if not config.output_folder else ""),
                 f"Setup filename: {config.filename}.exe",
-                f"Setup EXE: {config.output}",
+                f"Setup EXE: {output}",
                 f"Setup icon: {config.icon or 'Default setup icon'}",
                 "Setup password: " + ("Set (hidden)" if config.password else
                                       "Re-entry required" if self.window.compiler_page.needs_password()
@@ -203,14 +210,18 @@ class FinishSetupPage(QWidget):
         ]
         return "\n\n".join(title + "\n" + "\n".join(rows) for title, rows in sections)
 
-    def update_actions(self):
-        valid = self.output is not None and Path(self.output).is_file()
+    def update_actions(self, build_error=None):
+        valid = self.output is not None and self.artifact_exists
         self.run_button.setEnabled(valid and not self.busy)
         self.folder_button.setEnabled(valid and not self.busy)
-        ready = not self.busy and not self.window.build_error()
+        if build_error is None:
+            build_error = self.window.build_error()
+        ready = not self.busy and not build_error
         self.build_button.setEnabled(ready)
         from exe_builder.ui.styles import Colors, filled_button, build_disabled_button
-        self.build_button.setStyleSheet(filled_button(Colors.SUCCESS) if ready else build_disabled_button())
+        style = filled_button(Colors.SUCCESS) if ready else build_disabled_button()
+        if self.build_button.styleSheet() != style:
+            self.build_button.setStyleSheet(style)
         self.save_button.setEnabled(not self.busy)
 
     def save_setup(self):
@@ -238,19 +249,27 @@ class FinishSetupPage(QWidget):
     def build(self):
         if self.busy:
             return
+        self.status.setText("Checking installer settings...")
+        self.window.refresh(purpose=("build",))
+
+    def build_validated(self, result):
+        if self.busy or self.window.host.build_mode != "installer":
+            return
         try:
-            error = self.window.build_error()
+            error = result.build_error
             if error:
                 raise ValueError(error)
-            if self.window.compiler_page.needs_password():
-                raise ValueError("Re-enter the saved setup's password on Compiler Settings, or remove its password requirement.")
-            config = SetupConfig.from_window(self.window)
-            config.validate()
-            if config.output.exists() and QMessageBox.question(
-                self, "Replace setup EXE?", f"Replace the existing setup EXE?\n{config.output}",
+            config = result.config
+            if result.output_exists and QMessageBox.question(
+                self, "Replace setup EXE?", f"Replace the existing setup EXE?\n{result.output_path}",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             ) != QMessageBox.StandardButton.Yes:
+                return
+            # The confirmation dialog runs a nested event loop. Edits or mode
+            # changes during it must not start a build of an obsolete snapshot.
+            if (self.window._validation_pending or self.window.host.build_mode != "installer"
+                    or SetupConfig.from_window(self.window) != config):
                 return
         except Exception as error:
             self.status.setText(str(error))
@@ -273,6 +292,7 @@ class FinishSetupPage(QWidget):
 
     def on_success(self, output):
         self.output = output
+        self.artifact_exists = True
         self.outcome = "success"
         from exe_builder.ui.styles import Colors, qcolor_name
         self.status.setStyleSheet(f"color: {qcolor_name(Colors.SUCCESS)};")
