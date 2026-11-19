@@ -246,6 +246,7 @@ class FinishSetupPage(QWidget):
         if self.busy:
             self.cancel_build()
             return
+        self.window.compiler_page.normalize_filename()
         self.status.setText("Checking installer settings...")
         self.window.refresh(purpose=("build",))
 

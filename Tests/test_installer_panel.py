@@ -224,7 +224,44 @@ def test_setup_filename_sync_presets_and_output_path(panel, tmp_path):
     restore_settings(panel, legacy)
     assert not panel.compiler_page.sync_exe_name.isChecked()
     assert not panel.compiler_page.filename_input.isReadOnly()
-    assert panel.compiler_page.filename_input.text() == "LegacySetup"
+    assert panel.compiler_page.filename_input.text() == "LegacySetup_setup"
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("CustomName", "CustomName_setup"),
+    ("CustomName_setup", "CustomName_setup"),
+    ("CustomName_Setup", "CustomName_Setup"),
+    ("", ""), ("bad.exe", "bad.exe"), ("bad/name", "bad/name"),
+    ("CON", "CON"), ("bad.", "bad."),
+])
+def test_manual_setup_filename_commit(panel, name, expected):
+    from exe_builder.installer.setup_config import SetupConfig
+
+    compiler = panel.compiler_page
+    compiler.filename_input.setText(name)
+    assert compiler.filename_input.text() == name
+    assert SetupConfig.from_window(panel).filename == expected
+    assert compiler.filename_input.text() == name
+    compiler.filename_input.editingFinished.emit()
+    assert compiler.filename_input.text() == expected
+    compiler.filename_input.editingFinished.emit()
+    assert compiler.filename_input.text() == expected
+
+
+def test_manual_setup_filename_capture_and_build(panel, tmp_path):
+    from exe_builder.installer.setup_config import SetupConfig
+
+    populate(panel, tmp_path)
+    compiler = panel.compiler_page
+    compiler.filename_input.setText("SavedName")
+    settings = capture_settings(panel)
+    assert settings["compiler_page.filename_input"] == "SavedName_setup"
+    assert compiler.filename_input.text() == "SavedName_setup"
+    compiler.filename_input.setText("BuildName")
+    panel.refresh = Mock()
+    panel.finish_page.build()
+    assert compiler.filename_input.text() == "BuildName_setup"
+    assert SetupConfig.from_window(panel).output == tmp_path / "BuildName_setup.exe"
 
 
 def test_python_selection_invalidates_readiness_and_updates_summary(panel, tmp_path):
@@ -962,7 +999,7 @@ def test_edit_cancels_pending_build_preflight(panel, tmp_path, monkeypatch):
 def test_mode_change_during_overwrite_confirmation_does_not_start_build(panel, tmp_path, monkeypatch):
     from exe_builder.installer import finish_setup
     populate(panel, tmp_path)
-    (tmp_path / "mysetup.exe").write_bytes(b"previous setup")
+    (tmp_path / "mysetup_setup.exe").write_bytes(b"previous setup")
     factory = Mock()
     monkeypatch.setattr(finish_setup, "BuildThread", factory)
 
@@ -974,7 +1011,7 @@ def test_mode_change_during_overwrite_confirmation_does_not_start_build(panel, t
     panel.finish_page.build()
     wait_validation(panel)
     factory.assert_not_called()
-    assert (tmp_path / "mysetup.exe").read_bytes() == b"previous setup"
+    assert (tmp_path / "mysetup_setup.exe").read_bytes() == b"previous setup"
 
 
 def test_destroyed_owner_cancels_worker_without_touching_qt(panel, monkeypatch):

@@ -31,6 +31,7 @@ BOOL_FIELDS = {
 
 
 def capture_settings(window):
+    window.compiler_page.normalize_filename()
     result = {}
     for bindings, getter in ((TEXT_FIELDS, "text"), (BOOL_FIELDS, "isChecked")):
         for page, fields in bindings.items():
@@ -114,6 +115,7 @@ def restore_settings(window, settings):
         del blockers
     window.info_page.set_executable(window.files_page.executable_input.text())
     window.compiler_page.set_executable(window.files_page.executable_input.text())
+    window.compiler_page.normalize_filename()
     window.folder_page.update_location()
     window.shortcuts_page.website_input.setText(window.info_page.website_input.text())
     window.shortcuts_page.update_folder_controls()

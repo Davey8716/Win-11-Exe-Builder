@@ -1,4 +1,5 @@
 from pathlib import Path, PureWindowsPath
+from .setup_config import windows_name
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QPixmap
@@ -50,7 +51,8 @@ class CompilerSettingsPage(QWidget):
         self.sync_exe_name = QCheckBox("Use original EXE name")
         layout.addWidget(self.sync_exe_name)
         self.filename_help = QLabel(
-            "Uses the original EXE name with _Setup appended. This names the installer file only."
+            "Manual filenames get _setup appended when editing finishes. "
+            "Use original EXE name appends _Setup. This names the installer file only."
         )
         self.filename_help.setWordWrap(True)
         layout.addWidget(self.filename_help)
@@ -60,6 +62,7 @@ class CompilerSettingsPage(QWidget):
         layout.addWidget(self.sync_hint)
         self._executable = ""
         self.sync_exe_name.toggled.connect(self.update_filename_sync)
+        self.filename_input.editingFinished.connect(self.normalize_filename)
         self.icon_input = self.add_field(
             layout, "Setup EXE icon (optional .ico file)", "Leave empty to use the default setup icon",
             self.browse_icon,
@@ -105,6 +108,16 @@ class CompilerSettingsPage(QWidget):
         self.sync_hint.setVisible(synced and not has_exe)
         if synced:
             self.filename_input.setText(path.stem + "_Setup" if has_exe else "")
+
+    def effective_filename(self):
+        name = self.filename_input.text().strip()
+        if (not self.sync_exe_name.isChecked() and windows_name(name)
+                and not name.lower().endswith((".exe", "_setup"))):
+            name += "_setup"
+        return name
+
+    def normalize_filename(self):
+        self.filename_input.setText(self.effective_filename())
 
     def needs_password(self):
         required = self.encrypt_files.isChecked() or (

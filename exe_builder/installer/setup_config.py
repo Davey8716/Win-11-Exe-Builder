@@ -182,6 +182,6 @@ class SetupConfig:
                    mode=m.selected_mode(), ask_mode=m.ask_at_startup.isChecked(),
                    override_mode=m.allow_command_line_override.isChecked(),
                    launch=w.files_page.launch_after_install.isChecked(),
-                   output_folder=c.output_folder_input.text().strip(), filename=c.filename_input.text().strip(),
+                   output_folder=c.output_folder_input.text().strip(), filename=c.effective_filename(),
                    icon=c.icon_input.text().strip(), password=c.password_input.text(),
                    encrypt=bool(c.password_input.text()) and c.encrypt_files.isChecked())
