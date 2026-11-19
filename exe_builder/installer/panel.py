@@ -207,10 +207,6 @@ class InstallerPanel(QWidget):
             scroll.setWidget(page)
             self.pages.addWidget(scroll)
 
-        self.cancel_button = QPushButton("Cancel Build")
-        self.cancel_button.clicked.connect(self.finish_page.cancel_build)
-        self.finish_page.layout().addWidget(self.cancel_button)
-        self.cancel_button.hide()
         self.info_page.name_input.textChanged.connect(self.folder_page.set_application_name)
         self.info_page.name_input.textChanged.connect(self.shortcuts_page.set_application_name)
         self.default_settings = capture_settings(self)
@@ -365,8 +361,6 @@ class InstallerPanel(QWidget):
         self.host.building = busy
         self.host._apply_build_mode_button_state(self.host.build_mode)
         self.finish_page.build_button.setText("Cancel Build" if busy else "Build Setup")
-        # Cancellation remains available while the other build actions are locked.
-        self.cancel_button.setVisible(busy)
         self._render_validation()
         if not busy and getattr(self.host, "_installer_close_pending", False):
             self.host.close()
