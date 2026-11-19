@@ -137,8 +137,15 @@ def test_busy_locks_inputs_and_keeps_cancellation(panel, tmp_path):
     assert panel.finish_page.build_button.text() == "Cancel Build"
     assert len([button for button in panel.finish_page.findChildren(QPushButton)
                 if button.text() == "Cancel Build"]) == 1
+    panel.finish_page.append_build_log("Compiler output")
+    assert panel.finish_page.details.toPlainText() == "Compiler output"
     panel.finish_page.build_button.click()
     worker.cancel.assert_called_once()
+    assert panel.finish_page.details.toPlainText() == ""
+    panel.finish_page.append_build_log("Late cleanup output")
+    assert panel.finish_page.details.toPlainText() == ""
+    panel.finish_page.on_cancelled()
+    assert panel.finish_page.details.toPlainText() == ""
     worker.isRunning.return_value = False
     panel.on_build_busy(False)
     assert panel.info_page.isEnabled()

@@ -55,6 +55,7 @@ class FinishSetupPage(QWidget):
         self.output = None
         self.artifact_exists = False
         self.outcome = None
+        self._cancelling = False
         self.setObjectName("finishSetupPage")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QVBoxLayout(self)
@@ -276,13 +277,14 @@ class FinishSetupPage(QWidget):
             self.status.setText(str(error))
             return
         self.outcome = None
+        self._cancelling = False
         self.status.setStyleSheet("color: white;")
         self.details.clear()
         self.details_toggle.setChecked(True)
         self.progress.setRange(0, 0)
         self.worker = BuildThread(config, self)
         self.worker.stage.connect(self.status.setText)
-        self.worker.log.connect(lambda text: self.details.appendPlainText(text) if text else None)
+        self.worker.log.connect(self.append_build_log)
         self.worker.succeeded.connect(self.on_success)
         self.worker.failed.connect(self.on_failure)
         self.worker.cancelled.connect(self.on_cancelled)
@@ -290,6 +292,10 @@ class FinishSetupPage(QWidget):
         self.worker.start()
         self.busy_changed.emit(True)
         self.update_actions()
+
+    def append_build_log(self, text):
+        if text and not self._cancelling:
+            self.details.appendPlainText(text)
 
     def on_success(self, output):
         self.output = output
@@ -308,6 +314,8 @@ class FinishSetupPage(QWidget):
         self.details_toggle.setChecked(True)
 
     def on_cancelled(self):
+        self._cancelling = True
+        self.details.clear()
         self.outcome = "cancelled"
         self.status.setText("Build cancelled. Your settings are preserved.")
 
@@ -320,6 +328,8 @@ class FinishSetupPage(QWidget):
 
     def cancel_build(self):
         if self.busy:
+            self._cancelling = True
+            self.details.clear()
             self.status.setText("Cancelling build and cleaning temporary files...")
             self.worker.cancel()
 
