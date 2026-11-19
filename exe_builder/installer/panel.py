@@ -42,7 +42,7 @@ class InstallerPanel(QWidget):
         self.setObjectName("installerPanel")
         self.setStyleSheet(f"""
             QWidget {{ background: {qcolor_name(Colors.WINDOW)}; color: white;
-                       font: 10pt 'Rubik UI'; }}
+                       font: bold 12pt 'Rubik UI'; }}
             QLabel, QCheckBox {{ background: transparent; }}
             QLineEdit, QComboBox, QListWidget, QPlainTextEdit {{
                 background: {qcolor_name(Colors.PANEL_BG)}; color: white;
@@ -114,7 +114,7 @@ class InstallerPanel(QWidget):
         side.addWidget(self.installer_button)
         self.nav = QListWidget()
         # The host's stylesheet is shared with the other modes.
-        self.nav.setStyleSheet(navigation_style.replace("12pt", "10pt"))
+        self.nav.setStyleSheet(navigation_style)
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         side.addWidget(self.nav, 1)
         outer.addWidget(self.sidebar)
@@ -124,7 +124,7 @@ class InstallerPanel(QWidget):
         saved = QWidget()
         layout = QVBoxLayout(saved)
         heading = QLabel("Saved Setups")
-        heading.setStyleSheet("font-size: 21px; font-weight: 700;")
+        heading.setStyleSheet("font-size: 14pt; font-weight: 700;")
         layout.addWidget(heading)
         intro = QLabel("Choose a saved setup or start a new installer for an existing application EXE.")
         intro.setWordWrap(True)
@@ -158,7 +158,7 @@ class InstallerPanel(QWidget):
             page_layout = QVBoxLayout(page)
             page_layout.setContentsMargins(20, 20, 20, 20)
             title = QLabel("Installer Builder")
-            title.setStyleSheet("font-size: 21px; font-weight: 700;")
+            title.setStyleSheet("font-size: 14pt; font-weight: 700;")
             page_layout.addWidget(title)
             frame = QFrame()
             frame.setObjectName(f"installerSection{index}")
@@ -186,7 +186,7 @@ class InstallerPanel(QWidget):
                 checkbox.setText("\n".join(lines))
             first = content.layout().itemAt(0)
             if first and isinstance(first.widget(), QLabel):
-                first.widget().setStyleSheet("font-size: 21px; font-weight: 700;")
+                first.widget().setStyleSheet("font-size: 14pt; font-weight: 700;")
             content.layout().setContentsMargins(10, 10, 10, 10)
             frame_layout.addWidget(content)
             status = QLabel()
