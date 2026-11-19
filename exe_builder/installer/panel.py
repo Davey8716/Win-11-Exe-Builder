@@ -296,6 +296,8 @@ class InstallerPanel(QWidget):
             error = self._errors[i] if i < 9 else build_error
             available = i <= self._reachable
             color = Colors.SUCCESS if not error and available else Colors.ERROR if available else Colors.MUTED_BORDER
+            if self._validation_pending and available and (i == 9 or i == self.nav.currentRow()):
+                color = Colors.MUTED_BORDER
             style = f"QFrame#installerSection{i} {{ border: 2px solid {qcolor_name(color)}; border-radius: 6px; }}"
             if self.frames[i].styleSheet() != style:
                 self.frames[i].setStyleSheet(style)
@@ -323,7 +325,9 @@ class InstallerPanel(QWidget):
     def update_build_status(self):
         status = self.finish_page.status
         text = self._build_error or "Ready to build installer."
-        style = f"color: {qcolor_name(Colors.ERROR if self._build_error else Colors.SUCCESS)};"
+        color = (Colors.MUTED_BORDER if self._validation_pending else
+                 Colors.ERROR if self._build_error else Colors.SUCCESS)
+        style = f"color: {qcolor_name(color)};"
         if status.text() != text:
             status.setText(text)
         if status.styleSheet() != style:
