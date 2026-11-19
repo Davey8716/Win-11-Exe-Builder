@@ -426,6 +426,8 @@ class InstallPage(QWizardPage):
 class InstallerWizard(QWizard):
     def __init__(self, manifest):
         super().__init__()
+        # The builder is also topmost; setup must be able to appear above it.
+        self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         self.manifest = manifest
         if manifest["schema_version"] != 1:
             raise ValueError("This setup format is not supported.")
@@ -610,6 +612,8 @@ def main():
         manifest = json.loads((BUNDLE / "manifest.json").read_text(encoding="utf-8"))
         wizard = InstallerWizard(manifest)
         wizard.show()
+        wizard.raise_()
+        wizard.activateWindow()
         return app.exec()
     except Exception as error:
         QMessageBox.critical(None, "Setup could not start", str(error))
