@@ -148,6 +148,8 @@ class InstallerPanel(QWidget):
             for field in content.findChildren(QLineEdit) + content.findChildren(QComboBox):
                 field.setMinimumWidth(0)
                 field.setMaximumWidth(16777215)
+            if content is self.compiler_page:
+                self.compiler_page.apply_compact_field_widths()
             for label in content.findChildren(QLabel):
                 label.setWordWrap(True)
                 label.setTextFormat(Qt.PlainText)

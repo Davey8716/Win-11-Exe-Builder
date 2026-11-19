@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QVBoxLayout, QWidget,
@@ -50,10 +50,12 @@ class CompilerSettingsPage(QWidget):
             layout, "Password required to run setup (optional)", "Leave empty for no password",
         )
         self.password_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.apply_compact_field_widths()
         self.saved_password_required = False
+        self.encrypt_preference = True
         self.encrypt_files = QCheckBox("Also use this password to encrypt the packaged application files")
-        self.encrypt_files.setChecked(True)
         self.encrypt_files.setEnabled(False)
+        self.encrypt_files.toggled.connect(self.remember_encryption_preference)
         self.password_input.textChanged.connect(self.update_password_state)
         layout.addWidget(self.encrypt_files)
         self.remove_password_requirement = QCheckBox("Remove the saved setup's password requirement")
@@ -72,9 +74,22 @@ class CompilerSettingsPage(QWidget):
                 and not self.password_input.text())
 
     def update_password_state(self):
-        self.encrypt_files.setEnabled(bool(self.password_input.text()))
+        has_password = bool(self.password_input.text())
+        blocker = QSignalBlocker(self.encrypt_files)
+        self.encrypt_files.setChecked(has_password and self.encrypt_preference)
+        self.encrypt_files.setEnabled(has_password)
+        del blocker
         self.remove_password_requirement.setVisible(self.saved_password_required)
         self.update_validation()
+
+    def remember_encryption_preference(self, checked):
+        if self.password_input.text():
+            self.encrypt_preference = checked
+
+    def apply_compact_field_widths(self):
+        for field in (self.filename_input, self.password_input):
+            field.setMinimumWidth(0)
+            field.setMaximumWidth(300)
 
     def add_field(self, layout, title, placeholder, browse_action=None, revert_action=None):
         group = QVBoxLayout()
