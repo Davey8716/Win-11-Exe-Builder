@@ -11,7 +11,7 @@ import uuid
 import winreg
 
 from PySide6.QtCore import QThread, QTimer, Qt, Signal
-from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
 if __package__:
     from .theme import configure_installer_theme, apply_title_bar_theme
@@ -242,11 +242,6 @@ class UninstallerWindow(QWidget):
         self.setMinimumSize(700, 420)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
-        content = QFrame()
-        content.setObjectName("uninstallContent")
-        layout.addWidget(content, 1)
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(16, 16, 16, 16)
         self.heading = QLabel("Uninstall " + self.record["name"] + "?")
         self.heading.setTextFormat(Qt.TextFormat.PlainText)
         self.heading.setWordWrap(True)
