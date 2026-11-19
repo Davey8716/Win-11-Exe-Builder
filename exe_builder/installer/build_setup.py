@@ -61,6 +61,11 @@ class BuildThread(QThread):
             work = Path(temporary)
             bundle = work / "bundle"
             bundle.mkdir()
+            theme_assets = work / "theme_assets"
+            theme_assets.mkdir()
+            for name in ("check_black.svg", "check_disabled.svg", "scroll_up_white.svg", "scroll_down_white.svg"):
+                shutil.copyfile(ROOT.parents[1] / "Icons" / name, theme_assets / name)
+            theme_data = ["--add-data", f"{theme_assets}{os.pathsep}theme_assets"]
             manifest = c.manifest()
             self.stage.emit("Packaging application files...")
             hashes = {}
@@ -97,6 +102,7 @@ class BuildThread(QThread):
                                      "--distpath", str(bundle), "--workpath", str(work / "uninstall-build"),
                                      "--specpath", str(work), "--paths", str(ROOT),
                                      "--add-data", f"{identity}{os.pathsep}."]
+                uninstall_command += theme_data
                 if c.icon:
                     uninstall_command += ["--icon", c.icon]
                 uninstall_command += [str(ROOT / "uninstaller_runtime.py")]
@@ -109,6 +115,7 @@ class BuildThread(QThread):
                        "--windowed", "--noupx", "--name", "Setup", "--distpath", str(work / "dist"),
                        "--workpath", str(work / "build"), "--specpath", str(work),
                        "--paths", str(ROOT), "--add-data", f"{bundle}{os.pathsep}bundle"]
+            command += theme_data
             if c.icon:
                 command += ["--icon", c.icon]
             # Version resources contain only data, never interpolated Python code.

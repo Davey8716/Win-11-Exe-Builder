@@ -11,11 +11,13 @@ import uuid
 import winreg
 
 from PySide6.QtCore import QThread, Qt, Signal
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
 if __package__:
+    from .theme import configure_installer_theme, apply_title_bar_theme
     from .setup_config import safe_relative, windows_name
 else:
+    from theme import configure_installer_theme, apply_title_bar_theme
     from setup_config import safe_relative, windows_name
 
 
@@ -237,25 +239,24 @@ class UninstallerWindow(QWidget):
         self.cleanup_signalled = False
         self.task = None
         self.setWindowTitle("Uninstall " + self.record["name"])
-        self.setFixedSize(620, 360)
-        self.setStyleSheet("QWidget { background: white; color: #17191c; font-size: 14px; } QPushButton { padding: 7px 20px; }")
+        self.setMinimumSize(700, 420)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(30, 24, 30, 20)
+        layout.setContentsMargins(20, 20, 20, 20)
+        content = QFrame()
+        content.setObjectName("uninstallContent")
+        layout.addWidget(content, 1)
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(16, 16, 16, 16)
         self.heading = QLabel("Uninstall " + self.record["name"] + "?")
         self.heading.setTextFormat(Qt.TextFormat.PlainText)
         self.heading.setWordWrap(True)
-        self.heading.setStyleSheet("font-size: 22px; font-weight: bold;")
+        self.heading.setObjectName("installerHeading")
         layout.addWidget(self.heading)
         self.message = QLabel("This will remove the application and its shortcuts. Files you added or changed will be kept.\n\nClose the application before continuing.")
         self.message.setTextFormat(Qt.TextFormat.PlainText)
         self.message.setWordWrap(True)
         layout.addWidget(self.message)
         self.progress = QProgressBar()
-        self.progress.setStyleSheet("""
-            QProgressBar { border: 1px solid #b0b0b0; border-radius: 3px;
-                background: #f5f7fa; color: #17191c; text-align: center; }
-            QProgressBar::chunk { background: #2468b4; border-radius: 2px; }
-        """)
         self.progress.hide()
         layout.addWidget(self.progress)
         layout.addStretch()
@@ -271,16 +272,7 @@ class UninstallerWindow(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if sys.platform == "win32":
-            # Match the builder's native white caption, including in Windows dark mode.
-            set_attribute = ctypes.windll.dwmapi.DwmSetWindowAttribute
-            set_attribute.argtypes = [wintypes.HWND, wintypes.DWORD,
-                                      ctypes.c_void_p, wintypes.DWORD]
-            set_attribute.restype = ctypes.c_long
-            for attribute, value in ((20, 0), (35, 0x00FFFFFF), (36, 0x00000000)):
-                color = wintypes.DWORD(value)
-                set_attribute(int(self.winId()), attribute,
-                              ctypes.byref(color), ctypes.sizeof(color))
+        apply_title_bar_theme(self)
 
     def start(self):
         if self.complete:
@@ -376,7 +368,7 @@ class UninstallerWindow(QWidget):
 
 def main():
     app = QApplication(sys.argv)
-    app.setStyle("Fusion")
+    configure_installer_theme(app)
     try:
         window = UninstallerWindow(locate_record())
         window.show()

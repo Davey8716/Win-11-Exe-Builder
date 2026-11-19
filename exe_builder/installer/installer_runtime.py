@@ -13,16 +13,18 @@ import tempfile
 import zipfile
 
 from PySide6.QtCore import QThread, Qt, Signal
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
-    QAbstractButton, QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout,
+    QAbstractButton, QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout,
     QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton, QTextBrowser,
     QVBoxLayout, QWidget, QWizard, QWizardPage,
 )
 
 if __package__:
+    from .theme import configure_installer_theme, apply_title_bar_theme
     from .payload import decode_payload
 else:
+    from theme import configure_installer_theme, apply_title_bar_theme
     from payload import decode_payload
 if __package__:
     from .setup_config import safe_relative, windows_name
@@ -31,38 +33,6 @@ else:
 
 
 BUNDLE = Path(__file__).resolve().parent / "bundle"
-
-
-def configure_installer_theme(app):
-    """Keep the standalone installer readable regardless of the Windows theme."""
-    # Fusion paints controls from our palette instead of mixing native dark
-    # controls with light wizard panels. Apply before constructing any widgets.
-    app.setStyle("Fusion")
-    hints = app.styleHints()
-    if hasattr(hints, "setColorScheme"):
-        hints.setColorScheme(Qt.ColorScheme.Light)
-    palette = app.style().standardPalette()
-    roles = {
-        "Window": "#ffffff", "WindowText": "#17191c",
-        "Base": "#ffffff", "AlternateBase": "#f5f7fa", "Text": "#17191c",
-        "Button": "#f0f0f0", "ButtonText": "#17191c",
-        "ToolTipBase": "#fffbdc", "ToolTipText": "#17191c",
-        "Highlight": "#2468b4", "HighlightedText": "#ffffff",
-        "Link": "#1558a6", "LinkVisited": "#67409a",
-        "PlaceholderText": "#666666",
-        "Light": "#ffffff", "Midlight": "#e3e3e3", "Mid": "#b0b0b0",
-        "Dark": "#808080", "Shadow": "#505050",
-    }
-    for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive,
-                  QPalette.ColorGroup.Disabled):
-        for role, color in roles.items():
-            palette.setColor(group, getattr(QPalette.ColorRole, role), QColor(color))
-    for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text,
-                 QPalette.ColorRole.ButtonText, QPalette.ColorRole.PlaceholderText):
-        palette.setColor(QPalette.ColorGroup.Disabled, role, QColor("#666666"))
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Button, QColor("#e4e4e4"))
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Highlight, QColor("#737373"))
-    app.setPalette(palette)
 
 
 def powershell():
@@ -191,6 +161,9 @@ class RichDocument(QWidget):
                                            0, 0, 640, 200, int(self.winId()), None, None, None)
         if not self.handle:
             raise RuntimeError("Windows could not open the RTF document viewer.")
+        user.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_void_p]
+        # Preserve authored RTF colours on a light document surface.
+        user.SendMessageW(self.handle, 0x443, 0, ctypes.c_void_p(0x00FFFFFF))  # EM_SETBKGNDCOLOR
         data = io.BytesIO(path.read_bytes())
         callback_type = ctypes.WINFUNCTYPE(wintypes.DWORD, ctypes.c_size_t, ctypes.c_void_p,
                                           ctypes.c_long, ctypes.POINTER(ctypes.c_long))
@@ -429,6 +402,15 @@ class InstallerWizard(QWizard):
         self.setWindowTitle(manifest["name"] + " Setup")
         self.setMinimumSize(700, 480)
         self.setWizardStyle(QWizard.WizardStyle.ModernStyle)
+        # ModernStyle fills its header and page container using the Base role.
+        # Match the window while keeping input backgrounds in the shared theme.
+        palette = self.palette()
+        for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive,
+                      QPalette.ColorGroup.Disabled):
+            palette.setColor(group, QPalette.ColorRole.Base,
+                             palette.color(group, QPalette.ColorRole.Window))
+        self.setPalette(palette)
+        self.setStyleSheet("QWizardPage { background: transparent; border: 0; border-radius: 0; }")
         # Qt's Windows Aero helper can leave an unused arrow over the page
         # header after switching to ModernStyle. Keep only the footer buttons.
         for button in self.findChildren(
@@ -492,7 +474,31 @@ class InstallerWizard(QWizard):
             layout.addWidget(self.launch)
         layout.addStretch()
         self.addPage(page)
+        for page_id in self.pageIds():
+            page = self.page(page_id)
+            page.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            page.layout().setContentsMargins(16, 16, 16, 16)
+        self.setTitleFormat(Qt.TextFormat.PlainText)
+        self.currentIdChanged.connect(self.style_page_header)
         self.button(QWizard.WizardButton.FinishButton).clicked.connect(self.launch_app)
+
+    def style_page_header(self, _page_id=None):
+        for widget in self.findChildren(QWidget):
+            if type(widget) in (QWidget, QFrame) and widget.autoFillBackground():
+                widget.setPalette(self.palette())
+        page = self.currentPage()
+        if page is not None:
+            container = page.parentWidget()
+            if isinstance(container, QFrame):
+                container.setFrameShape(QFrame.Shape.NoFrame)
+            for label in self.findChildren(QLabel):
+                if label.text() == page.title() and not page.isAncestorOf(label):
+                    label.setStyleSheet("font-size: 14pt; font-weight: 700;")
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.style_page_header()
+        apply_title_bar_theme(self)
 
     def read_payload(self, password=""):
         data = decode_payload((BUNDLE / "payload.bin").read_bytes(), self.manifest["security"], password)

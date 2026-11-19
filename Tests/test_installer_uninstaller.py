@@ -184,6 +184,52 @@ class UninstallerTests(unittest.TestCase):
                 process.wait()
 
 
+    def test_theme_covers_confirmation_progress_failure_and_startup_errors(self):
+        from PySide6.QtGui import QPalette
+        from exe_builder.installer import uninstaller_runtime as runtime
+        from exe_builder.installer.theme import configure_installer_theme
+        palette, font, sheet = APP.palette(), APP.font(), APP.styleSheet()
+        style = APP.style().objectName()
+        hints = APP.styleHints()
+        scheme = hints.colorScheme()
+
+        def restore():
+            APP.setStyleSheet("")
+            APP.setStyle(style)
+            APP.setPalette(palette)
+            APP.setFont(font)
+            if hasattr(hints, "setColorScheme"):
+                hints.setColorScheme(scheme)
+            APP.setStyleSheet(sheet)
+
+        self.addCleanup(restore)
+        configure_installer_theme(APP)
+        with patch.object(runtime, "read_record", return_value=self.record):
+            window = UninstallerWindow(self.root / "install.json")
+        self.addCleanup(window.close)
+        window.show()
+        APP.processEvents()
+        for control in (window, window.message, window.action, window.progress):
+            self.assertLess(control.palette().color(QPalette.ColorRole.Window).lightness(), 160)
+            self.assertEqual(control.palette().color(QPalette.ColorRole.WindowText).name(), "#ffffff")
+        window.progress.show()
+        window.progress.setValue(50)
+        window.action.setEnabled(False)
+        APP.processEvents()
+        self.assertEqual(window.progress.value(), 50)
+        self.assertEqual(window.action.palette().color(QPalette.ColorGroup.Disabled,
+                         QPalette.ColorRole.ButtonText).name(), "#aaaaaa")
+        window.failed("Example error")
+        self.assertEqual(window.action.text(), "Retry")
+        self.assertTrue(window.action.isEnabled())
+        self.assertIn("Example error", window.message.text())
+        with patch.object(runtime, "QApplication", return_value=APP), \
+                patch.object(runtime, "locate_record", side_effect=ValueError("missing record")), \
+                patch.object(runtime.QMessageBox, "critical") as critical:
+            self.assertEqual(runtime.main(), 1)
+            critical.assert_called_once()
+            self.assertEqual(APP.palette().color(QPalette.ColorRole.Window).name(), "#282832")
+
     def test_declined_elevation_leaves_files_and_window_retryable(self):
         record = dict(self.record, mode="admin")
         with patch("exe_builder.installer.uninstaller_runtime.read_record", return_value=record):
