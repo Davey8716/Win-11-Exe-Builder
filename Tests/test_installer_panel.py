@@ -105,6 +105,9 @@ def test_delete_setup_confirmation(panel, action):
 
 
 def populate(panel, tmp_path):
+    if panel._reachable == 0:
+        panel.advance(0)
+        wait_validation(panel)
     exe = tmp_path / "App.exe"
     exe.write_bytes(b"MZfixture")
     panel.info_page.name_input.setText("Example")
@@ -555,6 +558,7 @@ def test_legacy_presets_keep_password_private_and_restore_progress(panel, tmp_pa
     assert panel._reachable == 8
     assert not panel.finish_page.build_button.isEnabled()
     panel.compiler_page.password_input.setText("secret")
+    wait_validation(panel)
     panel.advance(8)
     wait_validation(panel)
     assert panel.nav.currentRow() == 9
@@ -574,6 +578,10 @@ def test_busy_locks_inputs_and_keeps_cancellation(panel, tmp_path):
     panel.on_build_busy(True)
     assert panel.host.building
     assert not panel.info_page.isEnabled()
+    current = panel.pages.currentIndex()
+    panel.nav.setCurrentRow(8)
+    panel.advance(1)
+    assert panel.nav.currentRow() == panel.pages.currentIndex() == current
     assert panel.finish_page.build_button.isEnabled()
     assert panel.finish_page.build_button.text() == "Cancel Build"
     assert len([button for button in panel.finish_page.findChildren(QPushButton)
@@ -648,7 +656,7 @@ def test_tab_switching_does_not_revalidate(panel, tmp_path, monkeypatch, with_fi
     monkeypatch.setattr(panel, "section_errors", validate)
     monkeypatch.setattr(SetupConfig, "collect_files", validate)
     for _ in range(3):
-        for index in range(10):
+        for index in range(panel._reachable + 1):
             panel.nav.setCurrentRow(index)
             QApplication.processEvents()
             assert panel.pages.currentIndex() == index
@@ -686,6 +694,7 @@ def test_tab_switch_reports_diagnostic_timings(panel, tmp_path):
     import json
     from exe_builder.ui.ui_diagnostics import UIDiagnostics
 
+    populate(panel, tmp_path)
     diagnostics = UIDiagnostics(panel, directory=tmp_path)
     panel.diagnostics = diagnostics
     try:
@@ -769,15 +778,19 @@ def test_sidebar_remains_responsive_during_slow_validation(panel, tmp_path, monk
     timer.timeout.connect(lambda: beats.append(time.perf_counter()))
     timer.start()
     try:
+        panel.nav.setCurrentRow(9)
         panel.refresh()
         assert started.wait(1)
-        for index in (2, 4, 6, 8, 9, 1):
+        for index in (8, 6, 4, 2, 1):
             before = time.perf_counter()
             QTest.mouseClick(panel.nav.viewport(), Qt.LeftButton,
                              pos=panel.nav.visualItemRect(panel.nav.item(index)).center())
             QApplication.processEvents()
             assert time.perf_counter() - before < 0.5
             assert panel.pages.currentIndex() == index
+        panel.nav.setCurrentRow(9)
+        assert panel.pages.currentIndex() == 1
+        assert panel.nav.currentRow() == 1
         assert panel._validation_pending
         assert not panel.finish_page.build_button.isEnabled()
         assert not panel.continue_buttons[1].isEnabled()
@@ -1046,3 +1059,62 @@ def test_destroyed_owner_cancels_worker_without_touching_qt(panel, monkeypatch):
     QApplication.processEvents()
     assert not thread.is_alive()
     completed.assert_not_called()
+
+
+def test_sidebar_loads_new_setup_and_unlocks_valid_jumps(panel, tmp_path):
+    from PySide6.QtCore import Qt
+
+    panel.show()
+    QTest.mouseClick(panel.nav.viewport(), Qt.LeftButton,
+                    pos=panel.nav.visualItemRect(panel.nav.item(1)).center())
+    wait_validation(panel)
+    assert panel.pages.currentIndex() == 1
+    assert panel._reachable == 1
+    populate(panel, tmp_path)
+    assert panel._reachable == 9
+    QTest.mouseClick(panel.nav.viewport(), Qt.LeftButton,
+                    pos=panel.nav.visualItemRect(panel.nav.item(8)).center())
+    assert panel.pages.currentIndex() == 8
+    panel.continue_buttons[8].click()
+    wait_validation(panel)
+    assert panel.pages.currentIndex() == 9
+    panel.info_page.name_input.clear()
+    assert panel.pages.currentIndex() == 9
+    panel.nav.setCurrentRow(1)
+    assert panel.pages.currentIndex() == 1
+    panel.nav.setCurrentRow(8)
+    assert panel.pages.currentIndex() == 1
+    wait_validation(panel)
+    assert panel._reachable == 1
+    assert not panel.nav.item(2).flags() & Qt.ItemIsEnabled
+    panel.advance(8)
+    assert panel.pages.currentIndex() == 1
+    panel.info_page.name_input.setText("Fixed")
+    wait_validation(panel)
+    assert panel._reachable == 9
+    QTest.keyClick(panel.nav, Qt.Key_End)
+    assert panel.pages.currentIndex() == 9
+    panel.hide()
+
+
+def test_sidebar_load_failure_stays_on_saved_setups(panel, monkeypatch):
+    monkeypatch.setattr(panel.preset_store, "load", Mock(side_effect=OSError("Cannot read setup")))
+    panel.preset_dropdown.addItem("Broken", "broken")
+    panel.preset_dropdown.setCurrentIndex(1)
+    panel.nav.setCurrentRow(1)
+    assert panel.nav.currentRow() == panel.pages.currentIndex() == 0
+    assert "Cannot read setup" in panel.preset_warning.text()
+
+
+def test_sidebar_loads_selected_saved_setup(panel, tmp_path):
+    populate(panel, tmp_path)
+    preset = panel.preset_store.save("Saved", capture_settings(panel))
+    panel.refresh_presets(preset["id"])
+    panel.nav.setCurrentRow(0)
+    panel.nav.setCurrentRow(1)
+    wait_validation(panel)
+    assert panel.active_preset_id == preset["id"]
+    assert panel.pages.currentIndex() == 1
+    assert panel._reachable == 9
+    panel.nav.setCurrentRow(9)
+    assert panel.pages.currentIndex() == 9

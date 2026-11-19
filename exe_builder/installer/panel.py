@@ -299,6 +299,7 @@ class InstallerPanel(QWidget):
         self.finish_page.build_button.setEnabled(False)
         for button in self.continue_buttons:
             button.setEnabled(False)
+        self._render_validation()
 
     def section_errors(self):
         return self._errors
@@ -311,7 +312,6 @@ class InstallerPanel(QWidget):
             return
         self.refresh_timer.stop()
         self._mark_validation_pending()
-        self._render_validation()
         config = SetupConfig.from_window(self)
         # Keep the version line in place while rechecking the same interpreter.
         if config.build_python != self._displayed_build_python:
@@ -346,11 +346,11 @@ class InstallerPanel(QWidget):
         diagnostics = getattr(self, "diagnostics", None)
         if diagnostics:
             diagnostics.record("validation_completed", duration_ms=result.duration_ms)
+        if self._reachable or (purpose and purpose[0] == "restore"):
+            self._reachable = next((i for i in range(1, 9) if self._errors[i]), 9)
         if purpose and purpose[0] == "restore":
-            self._reachable = next((i for i in range(1, 9) if self._errors[i]), 9) if purpose[1] else 1
             self.nav.setCurrentRow(1)
-        elif purpose and purpose[0] == "advance" and not self._errors[purpose[1]]:
-            self._reachable = max(self._reachable, purpose[1] + 1)
+        elif purpose and purpose[0] == "advance" and self._can_navigate(purpose[1] + 1):
             self.nav.setCurrentRow(purpose[1] + 1)
         self._render_validation()
         if purpose and purpose[0] == "build":
@@ -362,7 +362,7 @@ class InstallerPanel(QWidget):
         build_error = self._build_error
         for i, (name, _) in enumerate(self.sections):
             error = self._errors[i] if i < 9 else build_error
-            available = i <= self._reachable
+            available = i <= max(1, self._reachable)
             color = Colors.SUCCESS if not error and available else Colors.ERROR if available else Colors.MUTED_BORDER
             if self._validation_pending and available and (i == 9 or i == self.nav.currentRow()):
                 color = Colors.MUTED_BORDER
@@ -380,11 +380,14 @@ class InstallerPanel(QWidget):
             item = self.nav.item(i)
             if item.foreground().color() != Colors.WHITE:
                 item.setForeground(Colors.WHITE)
-            flags = item.flags() | Qt.ItemIsEnabled if available and not busy else item.flags() & ~Qt.ItemIsEnabled
+            flags = item.flags() | Qt.ItemIsEnabled if self._can_navigate(i) else item.flags() & ~Qt.ItemIsEnabled
             if item.flags() != flags:
                 item.setFlags(flags)
             if i < 9:
-                self.continue_buttons[i].setEnabled(not busy and not self._validation_pending and not error and available)
+                can_continue = (not busy and not self._validation_pending
+                                and not error and available
+                                and (i == 0 or self._can_navigate(i + 1)))
+                self.continue_buttons[i].setEnabled(can_continue)
                 self.sections[i][1].setEnabled(not busy)
         self.finish_page.update_actions(build_error=build_error)
         if not busy and self.nav.currentRow() == 9 and self.finish_page.outcome is None:
@@ -403,8 +406,18 @@ class InstallerPanel(QWidget):
         if status.styleSheet() != style:
             status.setStyleSheet(style)
 
+    def _can_navigate(self, index):
+        if not 0 <= index < len(self.sections) or self.finish_page.busy:
+            return False
+        current = self.pages.currentIndex()
+        if self._validation_pending:
+            return index <= current and index <= self._reachable
+        if self._reachable == 0:
+            return index <= 1
+        return index <= self._reachable
+
     def advance(self, index):
-        if self.finish_page.busy:
+        if not 0 <= index < 9 or self._validation_pending or not self._can_navigate(index + 1):
             return
         if index == 0:
             self.load_selected_setup()
@@ -412,7 +425,19 @@ class InstallerPanel(QWidget):
             self.refresh(purpose=("advance", index))
 
     def show_section(self, index):
-        if index < 0:
+        current = self.pages.currentIndex()
+        if not self._can_navigate(index):
+            self.nav.blockSignals(True)
+            self.nav.setCurrentRow(current)
+            self.nav.blockSignals(False)
+            return
+        load_selection = (self._reachable == 0
+                          or self.preset_dropdown.currentData() != self.active_preset_id)
+        if current == 0 and index > 0 and load_selection:
+            self.nav.blockSignals(True)
+            self.nav.setCurrentRow(current)
+            self.nav.blockSignals(False)
+            self.load_selected_setup()
             return
         diagnostics = getattr(self, "diagnostics", None)
         if diagnostics is None:
@@ -426,6 +451,7 @@ class InstallerPanel(QWidget):
 
     def _show_section(self, index):
         self.pages.setCurrentIndex(index)
+        self._render_validation()
         if index == 9 and not self.finish_page.busy:
             self.finish_page.prepare(build_error=self._build_error)
             if self.finish_page.outcome is None:
