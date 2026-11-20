@@ -253,7 +253,7 @@ def attach_tooltips(app):
         "Icons": "Choose an optional icon for the EXE.",
         "File": "Select the Python script to run when the EXE starts.",
         "Output": "Choose the output folder and name the EXE.",
-        "Build": "Review the settings, save a setup, and build the EXE.",
+        "Build": "Review the settings, save a configuration, and build the EXE.",
     })
     attach_section_nav_tooltips(app.dotnet_section_nav, {
         "Icons": "Choose an optional icon for the published app.",
@@ -545,41 +545,41 @@ def attach_saved_setup_tooltips(app, mode):
     if mode == "python":
         tooltip_text = {
             "saved_build_setup_dropdown": (
-                "Choose a saved setup to fill the build fields, then click Build EXE."
+                "Choose a saved configuration to fill the build fields, then click Build EXE."
             ),
             "save_build_setup_btn": (
-                "Save the current Python build settings as a setup you can restore later."
+                "Save the current Python build settings as a configuration you can restore later."
             ),
             "export_python_build_setups_btn": (
-                "Export saved Python build setups to a JSON backup file."
+                "Export saved Python build configurations to a JSON backup file."
             ),
             "import_python_build_setups_btn": (
-                "Import saved Python build setups from a JSON backup file. "
-                "Imported setups are added to your current list."
+                "Import saved Python build configurations from a JSON backup file. "
+                "Imported configurations are added to your current list."
             ),
             "delete_build_setup_btn": (
-                "Delete the selected saved Python build setup. Use the arrow to delete "
-                "all saved Python build setups."
+                "Delete the selected saved Python build configuration. Use the arrow to delete "
+                "all saved Python build configurations."
             ),
         }
     else:
         tooltip_text = {
             "saved_dotnet_build_setup_dropdown": (
-                "Choose a saved setup to fill the publish fields, then click Publish."
+                "Choose a saved configuration to fill the publish fields, then click Publish."
             ),
             "dotnet_save_build_setup_btn": (
-                "Save the current C# publish settings as a setup you can restore later."
+                "Save the current C# publish settings as a configuration you can restore later."
             ),
             "export_dotnet_build_setups_btn": (
-                "Export saved C# publish setups to a JSON backup file."
+                "Export saved C# publish configurations to a JSON backup file."
             ),
             "import_dotnet_build_setups_btn": (
-                "Import saved C# publish setups from a JSON backup file. "
-                "Imported setups are added to your current list."
+                "Import saved C# publish configurations from a JSON backup file. "
+                "Imported configurations are added to your current list."
             ),
             "dotnet_delete_build_setup_btn": (
-                "Delete the selected saved C# publish setup. Use the arrow to delete all "
-                "saved C# publish setups."
+                "Delete the selected saved C# publish configuration. Use the arrow to delete all "
+                "saved C# publish configurations."
             ),
         }
 
@@ -617,11 +617,11 @@ def attach_saved_setup_tooltips(app, mode):
             {
                 getattr(app, selected_action_name): (
                     "Delete the currently selected saved "
-                    f"{'Python build' if mode == 'python' else 'C# publish'} setup."
+                    f"{'Python build' if mode == 'python' else 'C# publish'} configuration."
                 ),
                 getattr(app, all_action_name): (
                     "Delete every saved "
-                    f"{'Python build' if mode == 'python' else 'C# publish'} setup."
+                    f"{'Python build' if mode == 'python' else 'C# publish'} configuration."
                 ),
             },
         )

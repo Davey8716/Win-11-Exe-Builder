@@ -1,4 +1,4 @@
-"""Saved Python build setups can be restored without starting a build."""
+"""Saved Python build configurations can be restored without starting a build."""
 
 import ctypes
 import json
@@ -40,10 +40,10 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         saved_setups_section = window.save_build_setup_btn.parentWidget()
         assert saved_setups_section.parentWidget() is build_page
         assert window.saved_build_setup_dropdown.parentWidget() is saved_setups_section
-        assert window.saved_build_setup_dropdown.width() == 324
+        assert window.saved_build_setup_dropdown.width() == 284
         assert window.saved_build_setup_dropdown.height() == 28
         assert window.saved_build_setup_dropdown.model().item(0).isEnabled()
-        assert window.saved_build_setup_dropdown.itemText(0) == "New setup"
+        assert window.saved_build_setup_dropdown.itemText(0) == "New configuration"
         assert window.saved_build_setup_dropdown.isEnabled()
         sidebar = window.python_sidebar_setup_dropdown
         assert sidebar.parentWidget() is window.python_navigation_sidebar
@@ -84,7 +84,7 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         assert window.save_build_setup_btn.font().bold()
         assert window.save_build_setup_btn.font().pointSize() == 12
         assert window.saved_build_setup_dropdown.font().pointSize() == 12
-        assert window.save_build_setup_btn.width() == 135
+        assert window.save_build_setup_btn.width() == 175
         assert window.save_build_setup_btn.height() == 28
         assert window.delete_build_setup_btn.font().bold()
         assert window.delete_build_setup_btn.font().pointSize() == 12
@@ -92,8 +92,8 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         assert window.delete_build_setup_btn.text() == "Delete"
         assert window.delete_build_setup_btn.width() == 110
         assert window.delete_build_setup_btn.height() == 28
-        assert window.delete_selected_build_setup_action.text() == "Delete selected"
-        assert window.delete_all_build_setups_action.text() == "Delete all"
+        assert window.delete_selected_build_setup_action.text() == "Delete selected configuration"
+        assert window.delete_all_build_setups_action.text() == "Delete all configurations"
         assert not window.save_build_setup_btn.isEnabled()
         assert not window.delete_build_setup_btn.isEnabled()
         assert not window.delete_selected_build_setup_action.isEnabled()
@@ -200,7 +200,7 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         assert all(window.state_data.get(key, []) == value for key, value in recents.items())
         assert all(not window.python_section_nav.item(i).flags() & Qt.ItemIsEnabled
                    for i in range(1, 6))
-        # Activation still works when New setup is already selected.
+        # Activation still works when New configuration is already selected.
         window.script_path_input.set_display_path(str(script))
         window.saved_build_setup_dropdown.activated.emit(0)
         assert window.script_path_input.text() == ""
@@ -294,13 +294,13 @@ def test_save_restore_restart_and_delete_dotnet_build_setup(monkeypatch, tmp_pat
         assert saved_setups_section is window.dotnet_saved_setups_section
         assert saved_setups_section.parentWidget() is build_page
         assert window.saved_dotnet_build_setup_dropdown.parentWidget() is saved_setups_section
-        assert window.saved_dotnet_build_setup_dropdown.width() == 314
+        assert window.saved_dotnet_build_setup_dropdown.width() == 274
         assert window.saved_dotnet_build_setup_dropdown.height() == 28
         assert not window.saved_dotnet_build_setup_dropdown.model().item(0).isEnabled()
         assert window.dotnet_delete_build_setup_btn.parentWidget() is saved_setups_section
         assert window.dotnet_delete_build_setup_btn.text() == "Delete"
-        assert window.dotnet_delete_selected_build_setup_action.text() == "Delete selected"
-        assert window.dotnet_delete_all_build_setups_action.text() == "Delete all"
+        assert window.dotnet_delete_selected_build_setup_action.text() == "Delete selected configuration"
+        assert window.dotnet_delete_all_build_setups_action.text() == "Delete all configurations"
         assert window.dotnet_saved_setups_label.font().bold()
         assert window.dotnet_saved_setups_label.font().pointSize() == 12
         assert window.dotnet_saved_setups_label.alignment() == Qt.AlignCenter
@@ -536,7 +536,7 @@ def test_export_import_saved_setups_are_portable_and_mode_specific(monkeypatch, 
         assert dotnet_refreshes == [True]
 
         window._import_saved_build_setups("dotnet")
-        assert "Imported 0 saved setups" in window.dotnet_status_label.toPlainText()
+        assert "Imported 0 saved configurations" in window.dotnet_status_label.toPlainText()
         assert qcolor_name(Colors.ERROR) in window.dotnet_status_label.styleSheet()
         assert scheduled_resets[-1][0] == 5000
         scheduled_resets[-1][1]()

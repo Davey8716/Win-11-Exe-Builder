@@ -20,7 +20,7 @@ def style_white_dialog(dialog):
 
 def prompt_setup_name(parent, text):
     dialog = QInputDialog(parent)
-    dialog.setWindowTitle("Save Configuration")
+    dialog.setWindowTitle("Save configuration")
     dialog.setLabelText("Saved configuration name:")
     dialog.setTextValue(text)
     style_white_dialog(dialog)
@@ -85,7 +85,7 @@ class FinishSetupPage(QWidget):
         self.progress.setValue(0)
         layout.addWidget(self.progress)
         buttons = QHBoxLayout()
-        self.save_button = QPushButton("Save Configuration")
+        self.save_button = QPushButton("Save configuration")
         self.save_button.setAccessibleName("Save current installer configuration")
         self.save_button.setFont(QFont("Rubik", 12, QFont.Bold))
         self.save_button.setFixedSize(205, 28)
@@ -128,8 +128,8 @@ class FinishSetupPage(QWidget):
         backup_controls = QHBoxLayout()
         backup_controls.setSpacing(8)
         backup_controls.addStretch()
-        self.export_setups_button = QPushButton("Export Configurations")
-        self.import_setups_button = QPushButton("Import Configurations")
+        self.export_setups_button = QPushButton("Export configurations")
+        self.import_setups_button = QPushButton("Import configurations")
         for button in (self.export_setups_button, self.import_setups_button):
             button.setFixedSize(225, 28)
             button.setFont(self.save_button.font())

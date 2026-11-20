@@ -106,7 +106,7 @@ PYTHON_SUMMARY_LABEL_WIDTH = 96
 SUMMARY_TITLE_FONT_SIZE = 15
 SUMMARY_CONTENT_FONT_SIZE = 11
 SAVED_SETUP_CONTROL_HEIGHT = 28
-SAVED_SETUP_SAVE_BUTTON_WIDTH = 135
+SAVED_SETUP_SAVE_BUTTON_WIDTH = 175
 SAVED_SETUP_DELETE_BUTTON_WIDTH = 110
 SAVED_SETUP_CONTROL_SPACING = 8
 SAVED_SETUP_DROPDOWN_WIDTH = (
@@ -1397,9 +1397,9 @@ class EXEBuilderApp(QWidget):
         self.appened_py_version.toggled.connect(self.ui_handlers.on_append_py_version_toggle)
         self.date_time_dropdown.currentIndexChanged.connect(self._update_build_summary)
         self.appened_py_version.toggled.connect(self._update_build_summary)
-        # A saved setup contains all of these values.  Refresh independently of
-        # summary/navigation updates so Save setup is disabled exactly when the
-        # displayed values already match a saved setup.
+        # A saved configuration contains all of these values.  Refresh independently of
+        # summary/navigation updates so Save configuration is disabled exactly when the
+        # displayed values already match a saved configuration.
         for field in (
             self.python_entry_input,
             self.icon_path_input,
@@ -1519,7 +1519,7 @@ class EXEBuilderApp(QWidget):
                 saved_setups_layout = QVBoxLayout(saved_setups_section)
                 saved_setups_layout.setContentsMargins(0, 0, 0, 0)
                 saved_setups_layout.setSpacing(16)
-                self.saved_setups_label = QLabel("Saved setups")
+                self.saved_setups_label = QLabel("Saved configurations")
                 self.saved_setups_label.setFont(QFont("Rubik", 12, QFont.Bold))
                 self.saved_setups_label.setAlignment(Qt.AlignCenter)
                 self.saved_setups_label.setStyleSheet(
@@ -1597,7 +1597,7 @@ class EXEBuilderApp(QWidget):
             python_mode_selector_layout.addWidget(button)
         sidebar_layout.addWidget(self.python_mode_selector)
         self.python_sidebar_setup_dropdown = QComboBox()
-        self.python_sidebar_setup_dropdown.setAccessibleName("Python saved build setups")
+        self.python_sidebar_setup_dropdown.setAccessibleName("Python saved build configurations")
         self.python_sidebar_setup_dropdown.setFixedSize(
             NAVIGATION_SIDEBAR_WIDTH - 20, SAVED_SETUP_CONTROL_HEIGHT
         )
@@ -1661,8 +1661,8 @@ class EXEBuilderApp(QWidget):
         summary_layout.setSpacing(5)
 
         self.saved_build_setup_dropdown = QComboBox()
-        self.saved_build_setup_dropdown.addItem("New setup")
-        self.saved_build_setup_dropdown.setAccessibleName("Saved build setups")
+        self.saved_build_setup_dropdown.addItem("New configuration")
+        self.saved_build_setup_dropdown.setAccessibleName("Saved build configurations")
         self.saved_build_setup_dropdown.setFixedSize(
             PYTHON_SAVED_SETUP_DROPDOWN_WIDTH, SAVED_SETUP_CONTROL_HEIGHT
         )
@@ -1675,8 +1675,8 @@ class EXEBuilderApp(QWidget):
         self.saved_build_setup_dropdown.activated.connect(
             self._activate_sidebar_build_setup
         )
-        self.save_build_setup_btn = QPushButton("Save setup")
-        self.save_build_setup_btn.setAccessibleName("Save current build setup")
+        self.save_build_setup_btn = QPushButton("Save configuration")
+        self.save_build_setup_btn.setAccessibleName("Save current build configuration")
         self.save_build_setup_btn.setFont(QFont("Rubik", 12, QFont.Bold))
         self.save_build_setup_btn.setFixedSize(
             SAVED_SETUP_SAVE_BUTTON_WIDTH, SAVED_SETUP_CONTROL_HEIGHT
@@ -1685,7 +1685,7 @@ class EXEBuilderApp(QWidget):
         self.save_build_setup_btn.clicked.connect(self._save_current_build_setup)
         self.delete_build_setup_btn = QToolButton()
         self.delete_build_setup_btn.setText("Delete")
-        self.delete_build_setup_btn.setAccessibleName("Delete saved build setup")
+        self.delete_build_setup_btn.setAccessibleName("Delete saved build configuration")
         self.delete_build_setup_btn.setFont(QFont("Rubik", 12, QFont.Bold))
         self.delete_build_setup_btn.setFixedSize(
             SAVED_SETUP_DELETE_BUTTON_WIDTH, SAVED_SETUP_CONTROL_HEIGHT
@@ -1694,10 +1694,10 @@ class EXEBuilderApp(QWidget):
         self.delete_build_setup_menu = QMenu(self.delete_build_setup_btn)
         self.delete_build_setup_menu.setFont(QFont("Rubik", 12, QFont.Bold))
         self.delete_selected_build_setup_action = self.delete_build_setup_menu.addAction(
-            "Delete selected"
+            "Delete selected configuration"
         )
         self.delete_all_build_setups_action = self.delete_build_setup_menu.addAction(
-            "Delete all"
+            "Delete all configurations"
         )
         self.delete_selected_build_setup_action.triggered.connect(
             self._delete_selected_build_setup
@@ -1841,7 +1841,7 @@ class EXEBuilderApp(QWidget):
         previous = dropdown.blockSignals(True)
         try:
             dropdown.clear()
-            dropdown.addItem("New setup")
+            dropdown.addItem("New configuration")
             for index, setup in enumerate(self.saved_build_setups):
                 if not isinstance(setup, dict):
                     continue
@@ -1912,7 +1912,7 @@ class EXEBuilderApp(QWidget):
             if control is not None:
                 previous = control.blockSignals(True)
                 control.setCurrentIndex(matching_index)
-                control.setToolTip(control.itemData(matching_index, Qt.ToolTipRole) or "New setup")
+                control.setToolTip(control.itemData(matching_index, Qt.ToolTipRole) or "New configuration")
                 control.blockSignals(previous)
 
     def _activate_sidebar_build_setup(self, index):
@@ -1930,7 +1930,7 @@ class EXEBuilderApp(QWidget):
         layout = QVBoxLayout(section)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(16)
-        label = QLabel("Setups backup")
+        label = QLabel("Configuration backup")
         label.setFont(QFont("Rubik", 12, QFont.Bold))
         label.setAlignment(Qt.AlignCenter)
         label.setStyleSheet(f"QLabel {{ color: {qcolor_name(Colors.TEXT_LIGHT)}; }}")
@@ -1939,10 +1939,10 @@ class EXEBuilderApp(QWidget):
         controls.setContentsMargins(0, 0, 0, 0)
         controls.setSpacing(8)
         controls.addStretch()
-        export_btn = QPushButton("Export setups")
-        import_btn = QPushButton("Import setups")
+        export_btn = QPushButton("Export configurations")
+        import_btn = QPushButton("Import configurations")
         for button in (export_btn, import_btn):
-            button.setFixedSize(160, 28)
+            button.setFixedSize(225, 28)
             button.setFont(QFont("Rubik", 12, QFont.Bold))
             button.setStyleSheet(button_base() + "QPushButton { padding: 2px 12px; }")
             controls.addWidget(button)
@@ -2030,7 +2030,7 @@ class EXEBuilderApp(QWidget):
         )
 
     def _export_saved_build_setups(self, mode):
-        title = "Export Python Saved Setups" if mode == "python" else "Export C# Saved Setups"
+        title = "Export Python Saved Configurations" if mode == "python" else "Export C# Saved Configurations"
         default_name = f"{mode}_exe_builder_saved_setups.json"
         path, _ = QFileDialog.getSaveFileName(
             self, title, os.path.join(os.path.expanduser("~"), default_name),
@@ -2055,17 +2055,17 @@ class EXEBuilderApp(QWidget):
                 json.dump(payload, handle, indent=4)
         except OSError as exc:
             self._set_saved_setup_backup_status(
-                mode, f"Could not export saved setups: {exc}", Colors.ERROR
+                mode, f"Could not export saved configurations: {exc}", Colors.ERROR
             )
             return
         self._set_saved_setup_backup_status(
-            mode, f"Exported {len(setups)} saved setup{'s' if len(setups) != 1 else ''}.",
+            mode, f"Exported {len(setups)} saved configuration{'s' if len(setups) != 1 else ''}.",
             Colors.SUCCESS,
         )
 
     def _import_saved_build_setups(self, mode, path=None):
         if path is None:
-            title = "Import Python Saved Setups" if mode == "python" else "Import C# Saved Setups"
+            title = "Import Python Saved Configurations" if mode == "python" else "Import C# Saved Configurations"
             path, _ = QFileDialog.getOpenFileName(
                 self, title, "", "JSON Files (*.json)"
             )
@@ -2076,12 +2076,12 @@ class EXEBuilderApp(QWidget):
                 payload = json.load(handle)
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             self._set_saved_setup_backup_status(
-                mode, f"Could not import saved setups: {exc}", Colors.ERROR
+                mode, f"Could not import saved configurations: {exc}", Colors.ERROR
             )
             return
         if not isinstance(payload, dict) or payload.get("format") != "win11-exe-builder-saved-setups":
             self._set_saved_setup_backup_status(
-                mode, "That file is not a saved-setups backup.", Colors.ERROR
+                mode, "That file is not a saved-configurations backup.", Colors.ERROR
             )
             return
         if payload.get("version") not in (1, 2) or payload.get("builder") != mode:
@@ -2092,7 +2092,7 @@ class EXEBuilderApp(QWidget):
         imported = payload.get("saved_setups")
         if not isinstance(imported, list):
             self._set_saved_setup_backup_status(
-                mode, "That backup has no valid saved setups.", Colors.ERROR
+                mode, "That backup has no valid saved configurations.", Colors.ERROR
             )
             return
         imported = [
@@ -2112,11 +2112,11 @@ class EXEBuilderApp(QWidget):
         added = sum(1 for setup in imported if setup not in existing)
         self._replace_saved_setup_collection(mode, merged[:50])
         if not added:
-            message = "Imported 0 saved setups — no new valid setups were found."
+            message = "Imported 0 saved configurations — no new valid configurations were found."
             self._set_saved_setup_backup_status(mode, message, Colors.ERROR)
             self._schedule_saved_setup_backup_status_reset(mode, message, 5000)
             return
-        message = f"Imported {added} saved setup{'s' if added != 1 else ''}."
+        message = f"Imported {added} saved configuration{'s' if added != 1 else ''}."
         self._set_saved_setup_backup_status(mode, message, Colors.SUCCESS)
         self._schedule_saved_setup_backup_status_reset(mode, message)
 
@@ -2128,7 +2128,7 @@ class EXEBuilderApp(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(16)
 
-        self.dotnet_saved_setups_label = QLabel("Saved setups")
+        self.dotnet_saved_setups_label = QLabel("Saved configurations")
         self.dotnet_saved_setups_label.setFont(QFont("Rubik", 12, QFont.Bold))
         self.dotnet_saved_setups_label.setAlignment(Qt.AlignCenter)
         self.dotnet_saved_setups_label.setStyleSheet(
@@ -2139,8 +2139,8 @@ class EXEBuilderApp(QWidget):
         controls = QHBoxLayout()
         controls.setContentsMargins(0, 0, 0, 0)
         controls.setSpacing(SAVED_SETUP_CONTROL_SPACING)
-        self.dotnet_save_build_setup_btn = QPushButton("Save setup")
-        self.dotnet_save_build_setup_btn.setAccessibleName("Save current C# build setup")
+        self.dotnet_save_build_setup_btn = QPushButton("Save configuration")
+        self.dotnet_save_build_setup_btn.setAccessibleName("Save current C# build configuration")
         self.dotnet_save_build_setup_btn.setFont(QFont("Rubik", 12, QFont.Bold))
         self.dotnet_save_build_setup_btn.setFixedSize(
             SAVED_SETUP_SAVE_BUTTON_WIDTH, SAVED_SETUP_CONTROL_HEIGHT
@@ -2149,8 +2149,8 @@ class EXEBuilderApp(QWidget):
         self.dotnet_save_build_setup_btn.clicked.connect(self._save_current_dotnet_build_setup)
 
         self.saved_dotnet_build_setup_dropdown = QComboBox()
-        self.saved_dotnet_build_setup_dropdown.addItem("Saved build setups")
-        self.saved_dotnet_build_setup_dropdown.setAccessibleName("Saved C# build setups")
+        self.saved_dotnet_build_setup_dropdown.addItem("Saved configurations")
+        self.saved_dotnet_build_setup_dropdown.setAccessibleName("Saved C# build configurations")
         self.saved_dotnet_build_setup_dropdown.setFixedSize(
             SAVED_SETUP_DROPDOWN_WIDTH, SAVED_SETUP_CONTROL_HEIGHT
         )
@@ -2165,7 +2165,7 @@ class EXEBuilderApp(QWidget):
 
         self.dotnet_delete_build_setup_btn = QToolButton()
         self.dotnet_delete_build_setup_btn.setText("Delete")
-        self.dotnet_delete_build_setup_btn.setAccessibleName("Delete saved C# build setup")
+        self.dotnet_delete_build_setup_btn.setAccessibleName("Delete saved C# build configuration")
         self.dotnet_delete_build_setup_btn.setFont(QFont("Rubik", 12, QFont.Bold))
         self.dotnet_delete_build_setup_btn.setFixedSize(
             SAVED_SETUP_DELETE_BUTTON_WIDTH, SAVED_SETUP_CONTROL_HEIGHT
@@ -2174,10 +2174,10 @@ class EXEBuilderApp(QWidget):
         self.dotnet_delete_build_setup_menu = QMenu(self.dotnet_delete_build_setup_btn)
         self.dotnet_delete_build_setup_menu.setFont(QFont("Rubik", 12, QFont.Bold))
         self.dotnet_delete_selected_build_setup_action = (
-            self.dotnet_delete_build_setup_menu.addAction("Delete selected")
+            self.dotnet_delete_build_setup_menu.addAction("Delete selected configuration")
         )
         self.dotnet_delete_all_build_setups_action = (
-            self.dotnet_delete_build_setup_menu.addAction("Delete all")
+            self.dotnet_delete_build_setup_menu.addAction("Delete all configurations")
         )
         self.dotnet_delete_selected_build_setup_action.triggered.connect(
             self._delete_selected_dotnet_build_setup
@@ -2392,7 +2392,7 @@ class EXEBuilderApp(QWidget):
         previous = dropdown.blockSignals(True)
         try:
             dropdown.clear()
-            dropdown.addItem("Saved build setups")
+            dropdown.addItem("Saved configurations")
             placeholder = dropdown.model().item(0)
             if placeholder is not None:
                 placeholder.setEnabled(False)
@@ -2480,7 +2480,7 @@ class EXEBuilderApp(QWidget):
         setup = self.saved_dotnet_build_setups[setup_index]
         if not self._dotnet_build_setup_is_available(setup):
             self.dotnet_publish_controller._set_status(
-                "Saved setup has a missing file or output folder."
+                "Saved configuration has a missing file or output folder."
             )
             self._update_saved_dotnet_build_setup_controls()
             return
@@ -2568,7 +2568,7 @@ class EXEBuilderApp(QWidget):
             return
         setup = self.saved_build_setups[setup_index]
         if not self._build_setup_is_available(setup):
-            self.status_label.setText("Saved setup has a missing file or output folder.")
+            self.status_label.setText("Saved configuration has a missing file or output folder.")
             self._update_saved_build_setup_controls()
             return
 
@@ -2635,7 +2635,7 @@ class EXEBuilderApp(QWidget):
         self._update_saved_build_setup_controls()
 
     def _new_python_build_setup(self):
-        """Start a fresh Python draft without changing saved setups or recents."""
+        """Start a fresh Python draft without changing saved configurations or recents."""
         if self.building or self.environment_sync_controller.is_running:
             self._update_saved_build_setup_controls()
             return
@@ -2707,8 +2707,8 @@ class EXEBuilderApp(QWidget):
 
     def _confirm_delete_saved_build_setup(self, setup_name):
         dialog = QMessageBox(self)
-        dialog.setWindowTitle("Delete Saved Setup")
-        dialog.setText(f"Delete this saved setup?\n\n{setup_name}")
+        dialog.setWindowTitle("Delete Saved Configuration")
+        dialog.setText(f"Delete this saved configuration?\n\n{setup_name}")
         dialog.setIcon(QMessageBox.NoIcon)
         yes_button = dialog.addButton("Yes", QMessageBox.AcceptRole)
         cancel_button = dialog.addButton("Cancel", QMessageBox.RejectRole)
@@ -2732,8 +2732,8 @@ class EXEBuilderApp(QWidget):
 
     def _confirm_delete_all_saved_build_setups(self):
         dialog = QMessageBox(self)
-        dialog.setWindowTitle("Delete All Saved Setups")
-        dialog.setText("Delete all saved setups?")
+        dialog.setWindowTitle("Delete All Saved Configurations")
+        dialog.setText("Delete all saved configurations?")
         dialog.setIcon(QMessageBox.NoIcon)
         yes_button = dialog.addButton("Yes", QMessageBox.AcceptRole)
         cancel_button = dialog.addButton("Cancel", QMessageBox.RejectRole)

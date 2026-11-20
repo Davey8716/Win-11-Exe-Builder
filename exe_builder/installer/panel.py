@@ -147,8 +147,8 @@ class InstallerPanel(QWidget):
             "QMenu::item { padding: 6px 12px; }"
             "QMenu::item:selected { background: #4a6fa8; }"
             "QMenu::item:disabled { color: #aaaaaa; }")
-        self.delete_selected_setup_action = self.delete_setup_menu.addAction("Delete selected")
-        self.delete_all_setups_action = self.delete_setup_menu.addAction("Delete all")
+        self.delete_selected_setup_action = self.delete_setup_menu.addAction("Delete selected configuration")
+        self.delete_all_setups_action = self.delete_setup_menu.addAction("Delete all configurations")
         self.delete_selected_setup_action.triggered.connect(self.delete_selected_setup)
         self.delete_all_setups_action.triggered.connect(self.delete_all_setups)
         self.delete_setup_button.setMenu(self.delete_setup_menu)
