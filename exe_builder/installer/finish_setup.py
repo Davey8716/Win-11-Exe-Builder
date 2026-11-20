@@ -34,21 +34,6 @@ def prompt_setup_name(parent, text):
     return name, accepted
 
 
-def confirm_replace_saved_setup(parent, name):
-    dialog = QMessageBox(parent)
-    dialog.setOption(QMessageBox.Option.DontUseNativeDialog, True)
-    dialog.setWindowTitle("Replace saved configuration?")
-    dialog.setTextFormat(Qt.TextFormat.PlainText)
-    dialog.setText(f"Replace the saved configuration '{name}'?")
-    dialog.setIcon(QMessageBox.Icon.Question)
-    dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-    dialog.setDefaultButton(QMessageBox.StandardButton.No)
-    style_white_dialog(dialog)
-    result = dialog.exec()
-    dialog.deleteLater()
-    return result == QMessageBox.StandardButton.Yes
-
-
 class FinishSetupPage(QWidget):
     busy_changed = Signal(bool)
     completed = Signal()
@@ -371,19 +356,21 @@ class FinishSetupPage(QWidget):
         self.window.check_sources(("save",))
 
     def _save_checked_setup(self):
-        if self.busy:
+        if self.busy or self.window.host.building:
             return
-        name, accepted = prompt_setup_name(
-            self, self.window.active_preset_name or self.window.info_page.name_input.text().strip())
-        if not accepted:
-            return
-        try:
-            presets, _ = self.window.preset_store.list_presets()
-            existing = next((item for item in presets if item["name"].casefold() == name.strip().casefold()), None)
-            if existing and not confirm_replace_saved_setup(self, existing["name"]):
+        preset_id = self.window.active_preset_id
+        name = self.window.active_preset_name
+        if not preset_id:
+            name, accepted = prompt_setup_name(
+                self, self.window.info_page.name_input.text().strip())
+            if not accepted:
                 return
-            saved = self.window.preset_store.save(
-                name, capture_settings(self.window), existing["id"] if existing else None)
+        try:
+            if not preset_id:
+                presets, _ = self.window.preset_store.list_presets()
+                existing = next((item for item in presets if item["name"].casefold() == name.strip().casefold()), None)
+                preset_id = existing["id"] if existing else None
+            saved = self.window.preset_store.save(name, capture_settings(self.window), preset_id)
             self.window.active_preset_id = saved["id"]
             self.window.active_preset_name = saved["name"]
             self.window.refresh_presets(saved["id"])

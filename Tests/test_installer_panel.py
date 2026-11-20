@@ -79,15 +79,6 @@ def test_save_button_tracks_saved_settings(panel, monkeypatch, tmp_path):
     panel.save_output_folder()
     assert panel.finish_page.save_button.isEnabled()
 
-    monkeypatch.setattr("exe_builder.installer.finish_setup.prompt_setup_name",
-                        lambda *_: ("Saved", False))
-    panel.finish_page.save_setup()
-    wait_validation(panel)
-    assert panel.finish_page.save_button.isEnabled()
-    monkeypatch.setattr("exe_builder.installer.finish_setup.prompt_setup_name",
-                        lambda *_: ("Saved", True))
-    monkeypatch.setattr("exe_builder.installer.finish_setup.confirm_replace_saved_setup",
-                        lambda *_: True)
     def fail_save(*_, **__):
         raise OSError("write blocked")
     monkeypatch.setattr(panel.preset_store, "save", fail_save)
@@ -1912,3 +1903,72 @@ def test_installer_review_colours_paths_and_keeps_notes_white(panel, tmp_path, m
     for text in ["Main executable: Not specified", "Python interpreter: Not selected",
                  "Installer icon: Default installer icon", "Licence agreement file: Not specified"]:
         check(text, "white")
+
+
+def test_loaded_installer_configuration_saves_without_prompts(panel, monkeypatch):
+    from exe_builder.installer import finish_setup
+
+    prompt = Mock(return_value=("Saved", True))
+    monkeypatch.setattr(finish_setup, "prompt_setup_name", prompt)
+    panel.finish_page.save_setup()
+    wait_validation(panel)
+    assert prompt.call_count == 1
+    preset_id = panel.active_preset_id
+    old = panel.preset_store.load(preset_id)
+    monkeypatch.setattr(finish_setup, "prompt_setup_name", lambda *_: pytest.fail("Unexpected name prompt"))
+    monkeypatch.setattr(finish_setup.QMessageBox, "exec", lambda *_: pytest.fail("Unexpected confirmation"))
+    panel.info_page.publisher_input.setText("Changed publisher")
+    panel.shortcuts_page.desktop_shortcut.toggle()
+    panel.finish_page.save_setup()
+    wait_validation(panel)
+    saved = panel.preset_store.load(preset_id)
+    assert saved["id"] == preset_id == panel.active_preset_id
+    assert saved["name"] == old["name"] == panel.active_preset_name
+    assert saved["settings"]["info_page.publisher_input"] == "Changed publisher"
+    assert saved["settings"]["shortcuts_page.desktop_shortcut"] != old["settings"]["shortcuts_page.desktop_shortcut"]
+    assert len(panel.preset_store.list_presets()[0]) == 1
+    assert panel._read_installer_state()["active_preset_id"] == preset_id
+    assert not panel.finish_page.save_button.isEnabled()
+    assert panel.load_selected_setup()
+    assert panel.info_page.publisher_input.text() == "Changed publisher"
+
+
+def test_new_installer_configuration_cancel_and_name_collision(panel, monkeypatch):
+    from exe_builder.installer import finish_setup
+
+    original = panel.preset_store.save("Saved", capture_settings(panel))
+    monkeypatch.setattr(finish_setup, "prompt_setup_name", lambda *_: ("Saved", False))
+    panel.finish_page.save_setup()
+    wait_validation(panel)
+    assert panel.active_preset_id is None
+    assert panel.preset_store.load(original["id"]) == original
+    monkeypatch.setattr(finish_setup, "prompt_setup_name", lambda *_: ("  sAvEd  ", True))
+    monkeypatch.setattr(finish_setup.QMessageBox, "exec", lambda *_: pytest.fail("Unexpected confirmation"))
+    panel.info_page.publisher_input.setText("New publisher")
+    panel.finish_page.save_setup()
+    wait_validation(panel)
+    assert panel.active_preset_id == original["id"]
+    assert len(panel.preset_store.list_presets()[0]) == 1
+    assert panel.preset_store.load(original["id"])["settings"]["info_page.publisher_input"] == "New publisher"
+
+
+def test_installer_overwrite_write_failure_keeps_saved_configuration(panel, monkeypatch):
+    from exe_builder.installer import setup_presets
+
+    monkeypatch.setattr("exe_builder.installer.finish_setup.prompt_setup_name", lambda *_: ("Saved", True))
+    panel.finish_page.save_setup()
+    wait_validation(panel)
+    preset_id = panel.active_preset_id
+    original = panel.preset_store.load(preset_id)
+    panel.info_page.publisher_input.setText("Unsaved change")
+
+    def fail_replace(*_):
+        raise OSError("write blocked")
+
+    monkeypatch.setattr(setup_presets.os, "replace", fail_replace)
+    panel.finish_page.save_setup()
+    wait_validation(panel)
+    assert panel.preset_store.load(preset_id) == original
+    assert panel.active_preset_id == preset_id
+    assert panel.finish_page.save_button.isEnabled()
+    assert "write blocked" in panel.finish_page.save_status.text()
