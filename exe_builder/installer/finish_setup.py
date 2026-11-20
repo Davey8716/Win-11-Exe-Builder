@@ -103,7 +103,10 @@ class FinishSetupPage(QWidget):
         self.saved_setups_label.setFont(QFont("Rubik", 12, QFont.Bold))
         self.saved_setups_label.setAlignment(Qt.AlignCenter)
         saved_layout.addWidget(self.saved_setups_label)
-        self.save_button.setStyleSheet(button_base() + "QPushButton { padding: 0px 9px; }")
+        self.save_button.setStyleSheet(
+            button_base() + "QPushButton { padding: 0px 9px; }"
+            "QPushButton:disabled { background: #3c3c3c; color: #aaaaaa; }"
+        )
         saved_controls = QHBoxLayout()
         saved_controls.setContentsMargins(0, 0, 0, 0)
         saved_controls.setSpacing(8)
@@ -270,7 +273,13 @@ class FinishSetupPage(QWidget):
         style = filled_button(Colors.TITLE_BG if self.busy else Colors.SUCCESS) if self.busy or ready else build_disabled_button()
         if self.build_button.styleSheet() != style:
             self.build_button.setStyleSheet(style)
-        self.save_button.setEnabled(not self.busy)
+        self.save_button.setEnabled(
+            not self.busy and not self.window.host.building
+            and (not self.window.active_preset_id
+                 or self.window._saved_preset_settings is None
+                 or capture_settings(self.window, normalize=False)
+                 != self.window._saved_preset_settings)
+        )
 
     def save_setup(self):
         if self.busy:

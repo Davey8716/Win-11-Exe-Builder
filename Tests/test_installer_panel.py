@@ -40,6 +40,69 @@ def panel(tmp_path):
     app.processEvents()
 
 
+def test_save_button_tracks_saved_settings(panel, monkeypatch, tmp_path):
+    assert panel.finish_page.save_button.isEnabled()
+    monkeypatch.setattr("exe_builder.installer.finish_setup.prompt_setup_name",
+                        lambda *_: ("Saved", True))
+    panel.finish_page.save_setup()
+    assert not panel.finish_page.save_button.isEnabled()
+    panel.compiler_page.python_input.setText("C:/Other/python.exe")
+    assert not panel.finish_page.save_button.isEnabled()
+
+    for field in (panel.info_page.publisher_input, panel.compiler_page.filename_input):
+        original = field.text()
+        field.setText("Changed")
+        assert panel.finish_page.save_button.isEnabled()
+        field.setText(original)
+        assert not panel.finish_page.save_button.isEnabled()
+
+    checkbox = panel.shortcuts_page.desktop_shortcut
+    checkbox.toggle()
+    assert panel.finish_page.save_button.isEnabled()
+    checkbox.toggle()
+    assert not panel.finish_page.save_button.isEnabled()
+
+    panel.files_page.add_paths([str(tmp_path / "extra.txt")], "file")
+    assert panel.finish_page.save_button.isEnabled()
+    assert panel.load_selected_setup()
+    assert not panel.finish_page.save_button.isEnabled()
+
+    panel.compiler_page.output_folder_input.setText(str(tmp_path))
+    assert panel.finish_page.save_button.isEnabled()
+    panel.save_output_folder()
+    assert not panel.finish_page.save_button.isEnabled()
+    panel.info_page.publisher_input.setText("Changed")
+    panel.compiler_page.output_folder_input.setText(str(tmp_path / "other"))
+    panel.save_output_folder()
+    assert panel.finish_page.save_button.isEnabled()
+
+    monkeypatch.setattr("exe_builder.installer.finish_setup.prompt_setup_name",
+                        lambda *_: ("Saved", False))
+    panel.finish_page.save_setup()
+    assert panel.finish_page.save_button.isEnabled()
+    monkeypatch.setattr("exe_builder.installer.finish_setup.prompt_setup_name",
+                        lambda *_: ("Saved", True))
+    monkeypatch.setattr("exe_builder.installer.finish_setup.confirm_replace_saved_setup",
+                        lambda *_: True)
+    def fail_save(*_, **__):
+        raise OSError("write blocked")
+    monkeypatch.setattr(panel.preset_store, "save", fail_save)
+    panel.finish_page.save_setup()
+    assert panel.finish_page.save_button.isEnabled()
+    assert "write blocked" in panel.finish_page.save_status.text()
+    panel.host.building = True
+    panel.finish_page.update_actions()
+    assert not panel.finish_page.save_button.isEnabled()
+
+
+def test_settings_comparison_does_not_normalize_widgets(panel):
+    panel.compiler_page.filename_input.setText("Example")
+    before = panel.compiler_page.filename_input.text()
+    settings = capture_settings(panel, normalize=False)
+    assert panel.compiler_page.filename_input.text() == before
+    assert settings["compiler_page.filename_input"] == panel.compiler_page.effective_filename()
+
+
 def test_save_setup_remembers_selection_and_preserves_interpreter(panel, monkeypatch):
     panel.initialize_interpreter()
     panel.compiler_page.python_input.setText("C:/Independent/python.exe")
@@ -70,6 +133,7 @@ def test_clearing_active_setup_is_persisted(panel, monkeypatch, action):
     else:
         panel.delete_all_setups()
     assert panel._read_installer_state()["active_preset_id"] is None
+    assert panel.finish_page.save_button.isEnabled()
 
 
 def test_failed_manual_load_keeps_remembered_setup(panel, monkeypatch):

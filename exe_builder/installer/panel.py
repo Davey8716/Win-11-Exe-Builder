@@ -35,6 +35,7 @@ class InstallerPanel(QWidget):
         self.preset_store = preset_store or PresetStore()
         self.active_preset_id = None
         self.active_preset_name = ""
+        self._saved_preset_settings = None
         self._restoring = False
         self._reachable = 0
         self._errors = [""] * 9
@@ -656,6 +657,12 @@ class InstallerPanel(QWidget):
         self._setup_backup_status(message)
 
     def refresh_presets(self, selected_id=None):
+        self._saved_preset_settings = None
+        if self.active_preset_id:
+            try:
+                self._saved_preset_settings = self.preset_store.load(self.active_preset_id)["settings"]
+            except (OSError, ValueError):
+                pass
         previous = self.preset_dropdown.blockSignals(True)
         build_previous = self.build_preset_dropdown.blockSignals(True)
         self.preset_dropdown.clear()
@@ -675,6 +682,8 @@ class InstallerPanel(QWidget):
         self.build_preset_dropdown.blockSignals(build_previous)
         self.sync_preset_selection(self.preset_dropdown, self.preset_dropdown.currentIndex())
 
+        self.finish_page.update_actions()
+
 
     def load_selected_setup(self):
         if self.finish_page.busy or self.host.building:
@@ -686,6 +695,7 @@ class InstallerPanel(QWidget):
             restore_settings(self, preset["settings"] if preset else self.default_settings)
             self.active_preset_id = preset["id"] if preset else None
             self.active_preset_name = preset["name"] if preset else ""
+            self._saved_preset_settings = preset["settings"] if preset else None
         except (OSError, ValueError) as error:
             self._restoring = False
             index = max(0, self.preset_dropdown.findData(self.active_preset_id))
@@ -715,6 +725,8 @@ class InstallerPanel(QWidget):
             if settings["compiler_page.output_folder_input"] != folder:
                 settings["compiler_page.output_folder_input"] = folder
                 self.preset_store.save(preset["name"], settings, preset["id"])
+            self._saved_preset_settings = settings
+            self.finish_page.update_actions()
             status.clear()
             status.hide()
         except (OSError, ValueError) as error:

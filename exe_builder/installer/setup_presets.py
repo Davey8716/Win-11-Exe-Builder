@@ -30,8 +30,9 @@ BOOL_FIELDS = {
 }
 
 
-def capture_settings(window):
-    window.compiler_page.normalize_filename()
+def capture_settings(window, *, normalize=True):
+    if normalize:
+        window.compiler_page.normalize_filename()
     result = {}
     for bindings, getter in ((TEXT_FIELDS, "text"), (BOOL_FIELDS, "isChecked")):
         for page, fields in bindings.items():
@@ -46,6 +47,7 @@ def capture_settings(window):
         or window.compiler_page.needs_password(),
     )
     result["compiler_page.encrypt_files"] = window.compiler_page.encrypt_preference
+    result["compiler_page.filename_input"] = window.compiler_page.effective_filename()
     return result
 
 
