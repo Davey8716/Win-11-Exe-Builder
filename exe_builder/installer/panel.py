@@ -204,7 +204,8 @@ class InstallerPanel(QWidget):
                 label.setMinimumWidth(0)
                 label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             for checkbox in choices:
-                checkbox.setToolTip(checkbox.text())
+                if not checkbox.toolTip():
+                    checkbox.setToolTip(checkbox.text())
                 # Qt checkboxes do not wrap; retain the full wording beside the indicator.
                 lines = [""]
                 for word in checkbox.text().split():

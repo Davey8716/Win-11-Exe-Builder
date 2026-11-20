@@ -22,14 +22,11 @@ class ApplicationInfoPage(QWidget):
         self.name_input = self.add_field(layout, "Application name (required)")
         self.sync_exe_name = QCheckBox("Use original EXE name")
         layout.addWidget(self.sync_exe_name)
-        self.name_help = QLabel(
+        self.name_input.setToolTip(
             "This name is used in the installer, desktop shortcut, and default installation folder. "
             "Installation and Start Menu folder names can be customised separately. "
             "The original EXE filename stays unchanged."
         )
-        self.name_help.setWordWrap(True)
-        self.name_help.setMaximumWidth(450)
-        layout.addWidget(self.name_help)
         self.sync_hint = QLabel("Select an application EXE on Application Files to fill this name.")
         self.sync_hint.setWordWrap(True)
         self.sync_hint.setMaximumWidth(450)

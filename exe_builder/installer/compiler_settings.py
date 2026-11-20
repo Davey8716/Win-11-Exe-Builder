@@ -72,12 +72,12 @@ class CompilerSettingsPage(QWidget):
         self.filename_input.setText("mysetup")
         self.sync_exe_name = QCheckBox("Use original EXE name")
         layout.addWidget(self.sync_exe_name)
-        self.filename_help = QLabel(
+        filename_help = (
             "Manual filenames get _setup appended when editing finishes. "
             "Use original EXE name appends _Setup. This names the installer file only."
         )
-        self.filename_help.setWordWrap(True)
-        layout.addWidget(self.filename_help)
+        self.filename_input.setToolTip(filename_help)
+        self.sync_exe_name.setToolTip(filename_help)
         self.sync_hint = QLabel("Select an application EXE on Application Files to fill this filename.")
         self.sync_hint.setWordWrap(True)
         self.sync_hint.hide()

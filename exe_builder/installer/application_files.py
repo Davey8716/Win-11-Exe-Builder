@@ -48,6 +48,7 @@ class ApplicationFilesPage(QWidget):
         add_files.clicked.connect(self.add_files)
         buttons.addWidget(add_files)
         add_folder = QPushButton("Add Folder...")
+        add_folder.setToolTip("Selected folders include their contents and subfolders.")
         add_folder.clicked.connect(self.add_folder)
         buttons.addWidget(add_folder)
         self.remove_button = QPushButton("Remove")
@@ -60,7 +61,6 @@ class ApplicationFilesPage(QWidget):
         buttons.addStretch()
         files_row.addLayout(buttons)
         layout.addLayout(files_row, 1)
-        layout.addWidget(QLabel("Selected folders include their contents and subfolders."))
         self._manual_controls = (self.executable_input, browse, self.files_list, add_files, add_folder)
         self.use_combined_build.toggled.connect(self.update_source)
 

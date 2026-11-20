@@ -38,9 +38,7 @@ class ApplicationShortcutsPage(QWidget):
         self.website_label.setBuddy(self.website_input)
         layout.addWidget(self.website_label)
         layout.addWidget(self.website_input)
-        self.website_hint = QLabel("This address is also used as the Application website in Application Information.")
-        self.website_hint.setWordWrap(True)
-        layout.addWidget(self.website_hint)
+        self.website_input.setToolTip("This address is also used as the Application website in Application Information.")
         self.desktop_shortcut = QCheckBox("Allow the user to create a desktop shortcut")
         self.desktop_shortcut.setChecked(True)
         layout.addWidget(self.desktop_shortcut)
@@ -61,8 +59,7 @@ class ApplicationShortcutsPage(QWidget):
     def update_folder_controls(self):
         enabled = not self.no_start_menu_folder.isChecked()
         for control in (self.folder_label, self.folder_input, self.allow_folder_change,
-                        self.allow_no_folder, self.website_shortcut,
-                        self.website_hint):
+                        self.allow_no_folder, self.website_shortcut):
             control.setEnabled(enabled)
         for control in (self.website_label, self.website_input):
             control.setEnabled(enabled and self.website_shortcut.isChecked())
