@@ -163,6 +163,8 @@ class CombinedController(QWidget):
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
+        self.application_progress_timer = QTimer(self)
+        self.application_progress_timer.timeout.connect(self.advance_application_progress)
         layout.addWidget(self.progress)
         self.start = QPushButton("Build Both")
         self.start.setFont(QFont("Rubik", 12, QFont.Bold))
@@ -449,7 +451,10 @@ class CombinedController(QWidget):
             self.start.setText("Cancel")
             self.start.setStyleSheet(button_base())
             self.status.setText("Building application…")
-            self.progress.setRange(0, 0)
+            self.progress.setRange(0, 100)
+            self.progress.setValue(0)
+            self.progress.setFormat("%p% (estimated)")
+            self.application_progress_timer.start(1000)
             if self.mode == "python":
                 self.app.build_controller.build_exe()
             else:
@@ -462,9 +467,21 @@ class CombinedController(QWidget):
         except (OSError, ValueError, KeyError) as error:
             self.complete(str(error))
 
+    def advance_application_progress(self):
+        if not self.active or self.phase != "application" or self.cancelled:
+            self.application_progress_timer.stop()
+            return
+        value = self.progress.value()
+        if value < 95:
+            self.progress.setValue(value + 1)
+            self.application_progress_timer.setInterval(1000 + (value + 1) * 100)
+        else:
+            self.application_progress_timer.stop()
+
     def application_finished(self, mode, success):
         if not self.active or self.phase != "application" or mode != self.snapshot[0]:
             return False
+        self.application_progress_timer.stop()
         log = getattr(self.app, "debug_log_path", "")
         if log:
             self.details.appendPlainText("Application build log: " + log)
@@ -482,6 +499,8 @@ class CombinedController(QWidget):
             self.phase = "installer"
             self.app.building = True
             self.progress.setRange(0, 100)
+            self.progress.setFormat("%p%")
+            self.progress.setValue(0)
             QTimer.singleShot(0, self.next_installer)
         return True
 
@@ -531,6 +550,7 @@ class CombinedController(QWidget):
 
     def cancel(self):
         self.cancelled = True
+        self.application_progress_timer.stop()
         self.status.setText("Cancelling; previous and completed outputs will be kept…")
         if self.phase == "application":
             if self.snapshot[0] == "python":
@@ -544,6 +564,7 @@ class CombinedController(QWidget):
             self.complete("Build cancelled. Completed outputs are kept.")
 
     def complete(self, message):
+        self.application_progress_timer.stop()
         self.active = False
         self.phase = "result"
         self.workflow.pending = None
@@ -552,6 +573,7 @@ class CombinedController(QWidget):
         self.start.setText("Build Both")
         self.status.setText(message)
         self.progress.setRange(0, 100)
+        self.progress.setFormat("%p%")
         self.progress.setValue(100 if message.startswith("Complete") else 0)
         self.app._apply_build_mode_button_state(self.app.build_mode)
         self.refresh()

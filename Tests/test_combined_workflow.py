@@ -276,8 +276,21 @@ def test_cancel_during_application_never_builds_installer(window, tmp_path, monk
 
     monkeypatch.setattr(BuildWorker if mode == "python" else DotnetPublishWorker, "run", wait_for_cancel)
     combined.start_or_cancel()
-    combined.cancel()
+    try:
+        assert combined.progress.maximum() == 100
+        assert combined.application_progress_timer.isActive()
+        assert "estimated" in combined.progress.format()
+        combined.advance_application_progress()
+        assert combined.progress.value() == 1
+        for _ in range(100):
+            combined.advance_application_progress()
+        assert combined.progress.value() == 95
+        assert not combined.application_progress_timer.isActive()
+    finally:
+        combined.cancel()
     wait_for(lambda: not combined.active)
+    assert not combined.application_progress_timer.isActive()
+    assert combined.progress.format() == "%p%"
     assert "cancelled" in combined.status.text().lower()
     assert not events
     assert not window.building
