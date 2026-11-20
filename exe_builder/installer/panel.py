@@ -42,7 +42,6 @@ class InstallerPanel(QWidget):
         self.validation.completed.connect(self._validation_completed)
         self._build_error = "Checking installer settings..."
         self.python_version = ""
-        self._displayed_build_python = None
         self.setObjectName("installerPanel")
         self.setFont(QFont("Rubik", 11))
         self.setStyleSheet(
@@ -383,11 +382,6 @@ class InstallerPanel(QWidget):
         self.refresh_timer.stop()
         self._mark_validation_pending()
         config = SetupConfig.from_window(self)
-        # Keep the version line in place while rechecking the same interpreter.
-        if config.build_python != self._displayed_build_python:
-            self._displayed_build_python = config.build_python
-            self.compiler_page.python_label.setText("Python interpreter used for builds: " + (config.build_python or
-                "select an interpreter here in Compiler Settings."))
         self.validation.request(config, self.compiler_page.needs_password(),
                                 self.finish_page.output, purpose)
         diagnostics = getattr(self, "diagnostics", None)
@@ -401,13 +395,6 @@ class InstallerPanel(QWidget):
         self.python_version = result.python_version
         self.compiler_page.python_status.setText(getattr(result, "python_error", "") or (
             "PySide6, PyInstaller and cryptography are available." if result.python_version else "Checking dependencies…"))
-        self._displayed_build_python = result.config.build_python
-        # Missing passwords skip interpreter probing; keep its existing label
-        # so toggling the password option does not shift the form.
-        if not self.compiler_page.needs_password():
-            self.compiler_page.python_label.setText(
-                "Python interpreter used for builds: " + (result.config.build_python or "not selected")
-                + (" (Python " + result.python_version + ")" if result.python_version else ""))
         if self.nav.currentRow() == 9 and not self.finish_page.busy:
             self.finish_page.summary.setPlainText(self.finish_page.summary_text(result.config))
         self.finish_page.artifact_exists = result.artifact_exists

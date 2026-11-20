@@ -336,7 +336,7 @@ def test_manual_setup_filename_capture_and_build(panel, tmp_path):
 def test_python_selection_invalidates_readiness_and_updates_summary(panel, tmp_path):
     populate(panel, tmp_path)
     assert panel.finish_page.build_button.isEnabled()
-    assert sys.executable in panel.compiler_page.python_label.text()
+    assert panel.compiler_page.python_input.text() == sys.executable
     panel.compiler_page.python_input.clear()
     assert panel._validation_pending
     assert not panel.finish_page.build_button.isEnabled()
