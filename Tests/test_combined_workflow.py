@@ -10,7 +10,7 @@ from PySide6.QtTest import QTest
 
 from Tests.test_workflow_improvements import window
 from exe_builder.installer.setup_config import SetupConfig
-from exe_builder.installer.setup_presets import capture_settings, migrate_settings
+from exe_builder.installer.setup_presets import capture_settings, migrate_settings, restore_settings
 from exe_builder.controllers.combined_controller import file_stamp
 
 
@@ -63,7 +63,6 @@ def configure(window, tmp_path, monkeypatch, mode="python", batch=False, fail_ap
     panel.compiler_page.python_input.setText(sys.executable)
     panel.info_page.name_input.setText("My product")
     panel.info_page.version_input.setText("1.2")
-    panel.files_page.use_combined_build.setChecked(True)
     panel.compiler_page.output_folder_input.setText(str(tmp_path))
     panel.compiler_page.filename_input.setText("AppSetup")
     events = []
@@ -123,7 +122,7 @@ def test_build_both_compiles_application_then_every_installer(window, tmp_path, 
     assert not window._is_closing
     assert not window.building
     assert all(config.name == "My product" and config.version == "1.2" for kind, config in events if kind == "installer")
-    assert window.installer_panel.files_page.use_combined_build.isChecked()
+    assert not hasattr(window.installer_panel.files_page, "use_combined_build")
 
 
 @pytest.mark.parametrize("custom_folders", [False, True])
@@ -154,6 +153,25 @@ def test_build_both_resolves_pending_application_and_folder_names(window, tmp_pa
         assert config.shortcuts["folder"] == ("Custom Folder" if custom_folders else name)
         assert config.filename == name + "_Setup"
         assert config.manifest()["name"] == name
+
+
+def test_build_both_overrides_manual_application_selection(window, tmp_path, monkeypatch):
+    combined, events = configure(window, tmp_path, monkeypatch)
+    panel = window.installer_panel
+    manual = str(tmp_path / "old-application.exe")
+    panel.files_page.executable_input.setText(manual)
+    panel.files_page.add_paths([str(tmp_path / "old-supporting-file.dll")], "file")
+    combined.refresh()
+    wait_for(lambda: combined.start.isEnabled())
+    combined.start_or_cancel()
+    wait_for(lambda: not combined.active)
+    assert combined.status.text().startswith("Complete"), combined.status.text()
+    configs = [config for kind, config in events if kind == "installer"]
+    assert len(configs) == 1
+    assert configs[0].executable != manual
+    assert Path(configs[0].executable).is_file()
+    assert all("old-supporting-file" not in path for _, path in configs[0].files)
+    assert panel.files_page.executable_input.text() == manual
 
 
 def test_missing_configuration_disables_build_both(window):
@@ -198,12 +216,15 @@ def test_output_guard_detects_changed_destination(window, tmp_path, monkeypatch)
 
 def test_future_application_configuration_is_not_a_standalone_build(window):
     panel = window.installer_panel
-    panel.files_page.use_combined_build.setChecked(True)
     settings = capture_settings(panel)
-    assert settings["files_page.use_combined_build"]
-    settings.pop("files_page.use_combined_build")
-    assert not migrate_settings(settings)["files_page.use_combined_build"]
-    config = SetupConfig.from_window(panel)
+    assert "files_page.use_combined_build" not in settings
+    for legacy_value in (False, True):
+        legacy = dict(settings, **{"files_page.use_combined_build": legacy_value})
+        assert "files_page.use_combined_build" not in migrate_settings(legacy)
+        restore_settings(panel, legacy)
+        assert not SetupConfig.from_window(panel).application_from_combined
+        assert panel.files_page.executable_input.isEnabled()
+    config = replace(SetupConfig.from_window(panel), application_from_combined=True)
     from exe_builder.installer.build_setup import BuildThread
     with pytest.raises(ValueError, match="Build Both"):
         BuildThread(config).build()

@@ -181,7 +181,6 @@ class SetupConfig:
                    build_python=selected_python.strip() if isinstance(selected_python, str) else "",
                    publisher=i.publisher_input.text().strip(), website=i.website_input.text().strip(),
                    executable=w.files_page.executable_input.text().strip(), files=w.files_page.selected_entries(),
-                   application_from_combined=w.files_page.use_combined_build.isChecked(),
                    name_from_executable=i.sync_exe_name.isChecked(),
                    folder_from_name=not f.folder_edited,
                    shortcuts_from_name=not s.folder_edited,

@@ -21,7 +21,7 @@ TEXT_FIELDS = {
 BOOL_FIELDS = {
     "info_page": ("sync_exe_name",),
     "folder_page": ("allow_change",),
-    "files_page": ("launch_after_install", "use_combined_build"),
+    "files_page": ("launch_after_install",),
     "shortcuts_page": ("no_start_menu_folder", "allow_folder_change", "allow_no_folder",
                        "website_shortcut", "desktop_shortcut"),
     "uninstaller_page": ("create_uninstaller", "register_app"),
@@ -54,7 +54,7 @@ def migrate_settings(settings):
         settings = dict(settings)
         settings.setdefault("info_page.sync_exe_name", False)
         settings.setdefault("compiler_page.sync_exe_name", False)
-        settings.setdefault("files_page.use_combined_build", False)
+        settings.pop("files_page.use_combined_build", None)
     if isinstance(settings, dict) and "shortcuts_page.uninstall_shortcut" in settings:
         settings = dict(settings)
         settings.pop("shortcuts_page.uninstall_shortcut")
@@ -114,9 +114,7 @@ def restore_settings(window, settings):
         window.compiler_page.remove_password_requirement.setChecked(False)
     finally:
         del blockers
-    window.info_page.set_combined_source(window.files_page.use_combined_build.isChecked())
     window.info_page.set_executable(window.files_page.executable_input.text())
-    window.files_page.update_source()
     window.compiler_page.set_executable(window.files_page.executable_input.text())
     window.compiler_page.normalize_filename()
     window.folder_page.update_location()

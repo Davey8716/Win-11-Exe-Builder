@@ -264,7 +264,6 @@ class InstallerPanel(QWidget):
         self.info_page.name_input.textChanged.connect(self.folder_page.set_application_name)
         self.info_page.name_input.textChanged.connect(self.shortcuts_page.set_application_name)
         self.files_page.executable_input.textChanged.connect(self.info_page.set_executable)
-        self.files_page.use_combined_build.toggled.connect(self.info_page.set_combined_source)
         self.files_page.executable_input.textChanged.connect(self.compiler_page.set_executable)
         self.info_page.website_input.textChanged.connect(self.shortcuts_page.website_input.setText)
         self.shortcuts_page.website_input.textChanged.connect(self.info_page.website_input.setText)
@@ -468,9 +467,6 @@ class InstallerPanel(QWidget):
     def update_build_status(self):
         status = self.finish_page.status
         text = self._build_error or ""
-        if not self._build_error and self.files_page.use_combined_build.isChecked():
-            text = ("The application will be created using 'Build Both'. To package an existing application instead, "
-                    "click 'Use Existing EXE' and select its EXE file.")
         color = (Colors.MUTED_BORDER if self._validation_pending else
                  Colors.ERROR if self._build_error else Colors.SUCCESS)
         style = f"color: {qcolor_name(color)};"

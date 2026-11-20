@@ -37,8 +37,8 @@ For standalone installer builds, select the application EXE manually and include
 its required supporting files and folders, including PyInstaller's `_internal`.
 
 To build the application and installer together, configure Python EXE Builder or
-C# .NET Publish, then configure Installer Builder. On Application Files, select
-**Use the application created by 'Build Both'** to configure an installer before its EXE exists.
+C# .NET Publish, then configure Installer Builder. Build Both automatically supplies
+the freshly built EXE and its supporting files; no existing application EXE is required.
 Choose **Build EXE + Installer** in the sidebar, select Python or C#, and review
 the two readiness summaries. **Configure EXE** and **Configure Installer** return
 to the corresponding settings; the sidebar returns to the combined page.

@@ -217,21 +217,11 @@ def test_pending_application_name_allows_navigation_and_resolves(panel, tmp_path
     assert not panel.info_page.name_input.placeholderText()
 
 
-def test_pending_combined_name_hint_and_custom_folder_validation(panel):
+def test_missing_executable_keeps_manual_selection_available(panel):
     panel.info_page.sync_exe_name.setChecked(True)
-    panel.info_page.version_input.setText("1.0")
-    panel.files_page.use_combined_build.setChecked(True)
-    assert "Build Both" in panel.info_page.name_input.placeholderText()
-    panel.shortcuts_page.no_start_menu_folder.setChecked(False)
-    panel.refresh()
-    wait_validation(panel)
-    assert not any(panel.section_errors()[1:5])
-    panel.folder_page.folder_edited = True
-    panel.shortcuts_page.folder_edited = True
-    panel.refresh()
-    wait_validation(panel)
-    assert panel.section_errors()[2]
-    assert panel.section_errors()[4]
+    assert "Application Files" in panel.info_page.name_input.placeholderText()
+    assert panel.files_page.executable_input.isEnabled()
+    assert not hasattr(panel.files_page, "use_combined_build")
 
 
 def test_application_name_sync_tracks_exe_and_preserves_custom_folders(panel):
@@ -617,15 +607,6 @@ def test_guided_progression_and_readiness(panel, tmp_path):
         assert panel.nav.currentRow() == index + 1
     assert panel.finish_page.build_button.isEnabled()
     assert qcolor_name(Colors.SUCCESS) in panel.frames[9].styleSheet()
-    panel.files_page.use_combined_build.setChecked(True)
-    panel.refresh()
-    wait_validation(panel)
-    assert not panel.finish_page.build_button.isEnabled()
-    assert "Use Existing EXE" in panel.finish_page.status.text()
-    panel.files_page.use_combined_build.setChecked(False)
-    panel.refresh()
-    wait_validation(panel)
-    assert panel.finish_page.build_button.isEnabled()
     panel.info_page.name_input.clear()
     panel.refresh()
     wait_validation(panel)
@@ -1316,23 +1297,15 @@ def test_combined_build_locks_setup_controls(panel, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("existing_exe", [False, True])
-def test_build_page_can_switch_combined_setup_to_standalone(panel, tmp_path, monkeypatch, existing_exe):
+def test_build_page_uses_selected_executable(panel, tmp_path, monkeypatch, existing_exe):
     from exe_builder.installer import finish_setup
 
     populate(panel, tmp_path)
     if not existing_exe:
         panel.files_page.executable_input.clear()
-    panel.files_page.use_combined_build.setChecked(True)
-    wait_validation(panel)
-    panel.nav.setCurrentRow(9)
-    assert not panel.finish_page.build_button.isEnabled()
-    assert not panel.finish_page.standalone_button.isHidden()
-    assert "Use Existing EXE" in panel.finish_page.status.text()
-    panel.finish_page.standalone_button.click()
-    assert panel.nav.currentRow() == panel.pages.currentIndex() == 3
-    assert not panel.files_page.use_combined_build.isChecked()
+    panel.refresh()
     assert panel.files_page.executable_input.isEnabled()
-    assert panel.host.build_mode == "installer"
+    assert not hasattr(panel.finish_page, "standalone_button")
     wait_validation(panel)
     if not existing_exe:
         assert panel._errors[3]
@@ -1340,7 +1313,6 @@ def test_build_page_can_switch_combined_setup_to_standalone(panel, tmp_path, mon
         panel.files_page.executable_input.setText(str(tmp_path / "App.exe"))
         wait_validation(panel)
     panel.nav.setCurrentRow(9)
-    assert panel.finish_page.standalone_button.isHidden()
     assert panel.finish_page.build_button.isEnabled()
     factory = Mock()
     monkeypatch.setattr(finish_setup, "BuildThread", factory)
