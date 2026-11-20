@@ -164,6 +164,7 @@ class CombinedController(QWidget):
         self.status.setTextFormat(Qt.PlainText)
         layout.addWidget(self.status)
         self.progress = QProgressBar()
+        self.progress.setFont(QFont("Rubik", 11, QFont.Bold))
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
         self.application_progress_timer = QTimer(self)
