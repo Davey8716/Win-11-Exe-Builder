@@ -141,9 +141,9 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
 
         window.output_path_input.set_display_path(str(alternate_output))
         assert window.saved_build_setup_dropdown.count() == 2
-        assert window.saved_build_setup_dropdown.currentIndex() == 0
+        assert window.saved_build_setup_dropdown.currentIndex() == sidebar.currentIndex() == 1
         assert window.save_build_setup_btn.isEnabled()
-        window.saved_build_setup_dropdown.setCurrentIndex(1)
+        window._load_selected_build_setup(1)
         assert window.python_entry_input.text() == str(interpreter)
         assert window.script_path_input.text() == str(script)
         assert window.icon_path_input.text() == (str(icon) if with_icon else "")
@@ -229,7 +229,7 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         assert reopened.exe_name_input.text() == "Audio Book"
         assert reopened.saved_build_setup_dropdown.count() == 2
         reopened.output_path_input.set_display_path(str(alternate_output))
-        reopened.saved_build_setup_dropdown.setCurrentIndex(1)
+        reopened._load_selected_build_setup(1)
         assert reopened.script_path_input.text() == str(script)
         assert reopened.exe_name_input.text() == "Audio Book"
         assert reopened.delete_build_setup_btn.isEnabled()

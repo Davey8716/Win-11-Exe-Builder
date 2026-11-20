@@ -191,7 +191,10 @@ def test_custom_saved_setups_and_v2_backups_round_trip(window, tmp_path, monkeyp
     assert len(setups) == 1
     assert setups[0]["name_mode"] == "custom"
     field.setText("Changed")
-    dropdown.setCurrentIndex(1)
+    if mode == "python":
+        dropdown.activated.emit(1)
+    else:
+        dropdown.setCurrentIndex(1)
     assert field.text() == "CustomApp"
     backup = tmp_path / "backup.json"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args: (str(backup), ""))
@@ -206,6 +209,70 @@ def test_custom_saved_setups_and_v2_backups_round_trip(window, tmp_path, monkeyp
         assert window.console_mode == "console"
     else:
         assert all(setups[0][key] for key in ("self_contained", "single_file", "trim"))
+
+
+def test_python_saved_setup_edits_update_selected_entry(window, tmp_path):
+    source = tmp_path / "main.py"
+    source.write_text("print('test')")
+    output = tmp_path / "Builds"
+    output.mkdir()
+    window.python_entry_input.set_display_path(sys.executable)
+    window.script_path_input.set_display_path(str(source))
+    window.output_path_input.set_display_path(str(output))
+    window._save_current_build_setup()
+    original = dict(window.saved_build_setups[0])
+    dropdown = window.saved_build_setup_dropdown
+    sidebar = window.python_sidebar_setup_dropdown
+
+    window.python_automatic_name.setChecked(False)
+    assert dropdown.currentIndex() == sidebar.currentIndex() == 1
+    assert window.save_build_setup_btn.isEnabled()
+    assert window.saved_build_setups[0] == original
+    window.python_automatic_name.setChecked(True)
+    assert not window.save_build_setup_btn.isEnabled()
+    window.python_automatic_name.setChecked(False)
+    window.exe_name_input.setText("CustomApp")
+    window._save_current_build_setup()
+    assert len(window.saved_build_setups) == 1
+    assert window.saved_build_setups[0]["name"] == "CustomApp"
+    assert window.saved_build_setups[0]["name_mode"] == "custom"
+    assert dropdown.currentIndex() == sidebar.currentIndex() == 1
+    assert not window.save_build_setup_btn.isEnabled()
+
+    window.exe_name_input.setText("invalid/name")
+    assert dropdown.currentIndex() == sidebar.currentIndex() == 1
+    assert not window.save_build_setup_btn.isEnabled()
+    window._save_current_build_setup()
+    assert window.saved_build_setups[0]["name"] == "CustomApp"
+    dropdown.activated.emit(1)
+    assert window.exe_name_input.text() == "CustomApp"
+    window.state_ctrl.load_state()
+    window.workflow_controller.restore_controls()
+    assert dropdown.currentIndex() == sidebar.currentIndex() == 1
+    assert window.exe_name_input.text() == "CustomApp"
+    assert not window.python_automatic_name.isChecked()
+
+    # Removing a different entry must preserve the active entry's identity.
+    window.saved_build_setups.insert(0, original)
+    window._populate_saved_build_setups()
+    assert dropdown.currentIndex() == sidebar.currentIndex() == 2
+    del window.saved_build_setups[0]
+    window._populate_saved_build_setups()
+    assert dropdown.currentIndex() == sidebar.currentIndex() == 1
+    window._confirm_delete_saved_build_setup = lambda _name: True
+    window._delete_selected_build_setup()
+    assert dropdown.currentIndex() == sidebar.currentIndex() == 0
+    assert window.save_build_setup_btn.isEnabled()
+
+    window._save_current_build_setup()
+    window.exe_name_input.setText("Unsaved")
+    window.state_ctrl.load_state()
+    assert dropdown.currentIndex() == sidebar.currentIndex() == 0
+    assert window.exe_name_input.text() == "Unsaved"
+    dropdown.activated.emit(1)
+    window._new_python_build_setup()
+    assert dropdown.currentIndex() == sidebar.currentIndex() == 0
+    assert window._active_python_build_setup is None
 
 
 def test_installer_seeds_on_first_use_and_restores_its_own_interpreter(window):

@@ -273,6 +273,7 @@ class EXEBuilderApp(QWidget):
         self._completed_python_steps = set()
         self._completed_dotnet_steps = set()
         self.saved_build_setups = []
+        self._active_python_build_setup = None
         self.saved_dotnet_build_setups = []
         self._saved_setup_backup_status_tokens = {"python": 0, "dotnet": 0}
                     
@@ -1663,7 +1664,7 @@ class EXEBuilderApp(QWidget):
             self._load_selected_build_setup
         )
         self.saved_build_setup_dropdown.activated.connect(
-            lambda index: self._new_python_build_setup() if index == 0 else None
+            self._activate_sidebar_build_setup
         )
         self.save_build_setup_btn = QPushButton("Save setup")
         self.save_build_setup_btn.setAccessibleName("Save current build setup")
@@ -1860,11 +1861,13 @@ class EXEBuilderApp(QWidget):
             return
         busy = self.building or self.environment_sync_controller.is_running
         current_setup = self._current_build_setup()
-        self._sync_saved_build_setup_selection(current_setup)
+        self._sync_saved_build_setup_selection()
         self.save_build_setup_btn.setEnabled(
             not busy
             and self._build_setup_is_available(current_setup)
-            and current_setup not in self.saved_build_setups
+            and (current_setup != self._active_python_build_setup
+                 if self._active_python_build_setup is not None
+                 else current_setup not in self.saved_build_setups)
         )
         self.saved_build_setup_dropdown.setEnabled(
             not busy
@@ -1883,17 +1886,19 @@ class EXEBuilderApp(QWidget):
             if button is not None:
                 button.setEnabled(not busy)
 
-    def _sync_saved_build_setup_selection(self, current_setup):
-        """Reflect the configuration currently displayed in the build summary."""
+    def _sync_saved_build_setup_selection(self):
+        """Keep the loaded setup selected while its draft is being edited."""
         dropdown = self.saved_build_setup_dropdown
         matching_index = 0
         for dropdown_index in range(1, dropdown.count()):
             setup_index = dropdown.itemData(dropdown_index)
             if (isinstance(setup_index, int)
                     and 0 <= setup_index < len(self.saved_build_setups)
-                    and self.saved_build_setups[setup_index] == current_setup):
+                    and self.saved_build_setups[setup_index] is self._active_python_build_setup):
                 matching_index = dropdown_index
                 break
+        if matching_index == 0:
+            self._active_python_build_setup = None
         for control in (dropdown, getattr(self, "python_sidebar_setup_dropdown", None)):
             if control is not None:
                 previous = control.blockSignals(True)
@@ -1971,6 +1976,9 @@ class EXEBuilderApp(QWidget):
 
     def _replace_saved_setup_collection(self, mode, setups):
         if mode == "python":
+            self._active_python_build_setup = next(
+                (setup for setup in setups if setup == self._active_python_build_setup), None
+            )
             self.saved_build_setups = setups
             self._populate_saved_build_setups()
             self.state_ctrl.save_python_state()
@@ -2527,11 +2535,18 @@ class EXEBuilderApp(QWidget):
         setup = self._current_build_setup()
         if (self.building or self.environment_sync_controller.is_running
                 or not self._build_setup_is_available(setup)
-                or setup in self.saved_build_setups):
+                or (setup == self._active_python_build_setup
+                    if self._active_python_build_setup is not None
+                    else setup in self.saved_build_setups)):
             return
-        self.saved_build_setups = [
-            setup, *(item for item in self.saved_build_setups if item != setup)
-        ][:50]
+        if self._active_python_build_setup is not None:
+            self.saved_build_setups = [
+                setup if item is self._active_python_build_setup else item
+                for item in self.saved_build_setups
+            ]
+        else:
+            self.saved_build_setups = [setup, *self.saved_build_setups][:50]
+        self._active_python_build_setup = setup
         self._populate_saved_build_setups()
         self.state_ctrl.save_python_state()
 
@@ -2548,6 +2563,7 @@ class EXEBuilderApp(QWidget):
             self._update_saved_build_setup_controls()
             return
 
+        self._active_python_build_setup = setup
         fields = (
             (self.python_entry_input, setup["interpreter"]),
             (self.icon_path_input, setup["icon"]),
@@ -2614,6 +2630,7 @@ class EXEBuilderApp(QWidget):
         if self.building or self.environment_sync_controller.is_running:
             self._update_saved_build_setup_controls()
             return
+        self._active_python_build_setup = None
         widgets = (
             self.python_entry_input, self.icon_path_input, self.script_path_input,
             self.output_path_input, self.exe_name_input, self.date_time_dropdown,

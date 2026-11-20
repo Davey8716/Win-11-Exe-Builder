@@ -211,6 +211,10 @@ class StateController:
             if restore_dotnet_workflow is not None:
                 restore_dotnet_workflow(csharp_data.get("guided_dotnet_steps", []))
             if hasattr(app, "_populate_saved_build_setups"):
+                current_setup = app._current_build_setup()
+                app._active_python_build_setup = next(
+                    (setup for setup in app.saved_build_setups if setup == current_setup), None
+                )
                 app._populate_saved_build_setups()
             if hasattr(app, "_populate_saved_dotnet_build_setups"):
                 app._populate_saved_dotnet_build_setups()
