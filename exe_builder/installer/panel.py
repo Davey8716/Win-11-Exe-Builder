@@ -467,7 +467,7 @@ class InstallerPanel(QWidget):
 
     def update_build_status(self):
         status = self.finish_page.status
-        text = self._build_error or "Ready to build installer."
+        text = self._build_error or ""
         if not self._build_error and self.files_page.use_combined_build.isChecked():
             text = ("The application will be created using 'Build Both'. To package an existing application instead, "
                     "click 'Use Existing EXE' and select its EXE file.")

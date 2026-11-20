@@ -633,7 +633,7 @@ def test_guided_progression_and_readiness(panel, tmp_path):
     assert qcolor_name(Colors.ERROR) in panel.frames[1].styleSheet()
 
 
-def test_ready_installer_keeps_only_the_main_ready_message(panel):
+def test_ready_installer_has_no_redundant_ready_message(panel):
     panel._reachable = 9
     panel._errors = [None] * 9
     panel._build_error = None
@@ -641,7 +641,7 @@ def test_ready_installer_keeps_only_the_main_ready_message(panel):
     panel.nav.setCurrentRow(9)
     panel._render_validation()
 
-    assert panel.finish_page.status.text() == "Ready to build installer."
+    assert panel.finish_page.status.text() == ""
 
 
 def test_build_validation_uses_neutral_colour_before_result(panel, tmp_path, monkeypatch):
