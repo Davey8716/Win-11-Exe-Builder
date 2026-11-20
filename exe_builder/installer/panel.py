@@ -5,7 +5,7 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QPushButton, QRadioButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
-    QSizePolicy, QMessageBox,
+    QSizePolicy, QMessageBox, QMenu, QFileDialog,
 )
 
 from .theme import installer_stylesheet
@@ -132,12 +132,22 @@ class InstallerPanel(QWidget):
         self.build_preset_dropdown.setFixedHeight(28)
         self.build_preset_dropdown.view().setMinimumWidth(320)
         self.delete_setup_button = QPushButton("Delete")
-        self.delete_setup_button.setAccessibleName("Delete selected installer setup")
+        self.delete_setup_button.setAccessibleName("Delete saved installer setups")
         self.delete_setup_button.setFont(QFont("Rubik UI", 12, QFont.Bold))
         self.delete_setup_button.setFixedSize(110, 28)
         self.delete_setup_button.setStyleSheet(button_base() + "QPushButton { padding: 0px 9px; }")
         self.delete_setup_button.setEnabled(False)
-        self.delete_setup_button.clicked.connect(self.delete_selected_setup)
+        self.delete_setup_menu = QMenu(self.delete_setup_button)
+        self.delete_setup_menu.setStyleSheet(
+            "QMenu { background: #3a4860; color: white; border: 1px solid black; }"
+            "QMenu::item { padding: 6px 12px; }"
+            "QMenu::item:selected { background: #4a6fa8; }"
+            "QMenu::item:disabled { color: #aaaaaa; }")
+        self.delete_selected_setup_action = self.delete_setup_menu.addAction("Delete selected")
+        self.delete_all_setups_action = self.delete_setup_menu.addAction("Delete all")
+        self.delete_selected_setup_action.triggered.connect(self.delete_selected_setup)
+        self.delete_all_setups_action.triggered.connect(self.delete_all_setups)
+        self.delete_setup_button.setMenu(self.delete_setup_menu)
         for dropdown in (self.preset_dropdown, self.build_preset_dropdown):
             dropdown.currentIndexChanged.connect(
                 lambda index, source=dropdown: self.sync_preset_selection(source, index))
@@ -505,15 +515,21 @@ class InstallerPanel(QWidget):
         self.preset_dropdown.setEnabled(not busy)
         self.build_preset_dropdown.setEnabled(not busy)
         self.delete_setup_button.setEnabled(
-            bool(self.preset_dropdown.currentData())
+            self.preset_dropdown.count() > 1
             and not busy)
+        self.delete_selected_setup_action.setEnabled(
+            bool(self.preset_dropdown.currentData()) and not busy)
+        self.delete_all_setups_action.setEnabled(self.preset_dropdown.count() > 1 and not busy)
+        self.finish_page.export_setups_button.setEnabled(self.preset_dropdown.count() > 1 and not busy)
+        self.finish_page.import_setups_button.setEnabled(not busy)
 
-    def confirm_delete_setup(self, name):
+    def confirm_delete_setup(self, name, all_setups=False):
         dialog = QMessageBox(self)
         dialog.setOption(QMessageBox.Option.DontUseNativeDialog, True)
-        dialog.setWindowTitle("Delete Saved Setup")
+        dialog.setWindowTitle("Delete All Saved Setups" if all_setups else "Delete Saved Setup")
         dialog.setTextFormat(Qt.TextFormat.PlainText)
-        dialog.setText(f"Delete this saved setup?\n\n{name}")
+        dialog.setText("Delete all saved installer setups?" if all_setups
+                       else f"Delete this saved setup?\n\n{name}")
         dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
         dialog.setDefaultButton(QMessageBox.StandardButton.Cancel)
         dialog.setEscapeButton(QMessageBox.StandardButton.Cancel)
@@ -538,6 +554,70 @@ class InstallerPanel(QWidget):
             self.active_preset_id = None
             self.active_preset_name = ""
         self.refresh_presets()
+
+    def delete_all_setups(self):
+        if self.finish_page.busy or self.host.building or self.preset_dropdown.count() <= 1:
+            return
+        if not self.confirm_delete_setup("", all_setups=True):
+            return
+        try:
+            deleted, skipped = self.preset_store.delete_all()
+            message = f"Deleted {deleted} saved setup(s)."
+            if skipped:
+                message += f" Left {skipped} unreadable file(s) unchanged."
+        except (OSError, ValueError) as error:
+            message = f"Could not delete all saved setups: {error}"
+        try:
+            remaining, _ = self.preset_store.list_presets()
+        except OSError as error:
+            message += f" Could not refresh saved setups: {error}"
+        else:
+            if not any(item["id"] == self.active_preset_id for item in remaining):
+                self.active_preset_id = None
+                self.active_preset_name = ""
+        self.refresh_presets(self.active_preset_id)
+        self._setup_backup_status(message)
+
+    def _setup_backup_status(self, message):
+        self.finish_page.save_status.setText(message)
+        self.finish_page.save_status.show()
+
+    def export_setups(self):
+        if self.finish_page.busy or self.host.building:
+            return
+        from pathlib import Path
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export Installer Saved Setups",
+            str(Path.home() / "installer_builder_saved_setups.json"), "JSON Files (*.json)")
+        if not path:
+            return
+        if not path.lower().endswith(".json"):
+            path += ".json"
+        try:
+            exported, skipped = self.preset_store.export_setups(path)
+            message = f"Exported {exported} saved setup(s)."
+            if skipped:
+                message += f" Skipped {skipped} unreadable setup(s)."
+        except (OSError, ValueError) as error:
+            message = f"Could not export saved setups: {error}"
+        self._setup_backup_status(message)
+
+    def import_setups(self, path=None):
+        if self.finish_page.busy or self.host.building:
+            return
+        if path is None:
+            path, _ = QFileDialog.getOpenFileName(
+                self, "Import Installer Saved Setups", "", "JSON Files (*.json)")
+        if not path:
+            return
+        selected_id = self.preset_dropdown.currentData()
+        try:
+            added, skipped = self.preset_store.import_setups(path)
+            message = f"Imported {added} saved setup(s); skipped {skipped} duplicate(s)."
+        except (OSError, ValueError) as error:
+            message = f"Could not import saved setups: {error}"
+        self.refresh_presets(selected_id)
+        self._setup_backup_status(message)
 
     def refresh_presets(self, selected_id=None):
         previous = self.preset_dropdown.blockSignals(True)

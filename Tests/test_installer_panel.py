@@ -51,15 +51,17 @@ def test_delete_selected_setup_preserves_forms_and_other_presets(panel, monkeypa
     before = capture_settings(panel)
     assert panel.delete_setup_button.isEnabled()
     monkeypatch.setattr(panel, "confirm_delete_setup", lambda name: False)
-    panel.delete_setup_button.click()
+    panel.delete_selected_setup_action.trigger()
     assert panel.preset_store.load(first["id"])
     monkeypatch.setattr(panel, "confirm_delete_setup", lambda name: name == "First")
-    panel.delete_setup_button.click()
+    panel.delete_selected_setup_action.trigger()
     assert capture_settings(panel) == before
     assert panel.active_preset_id is None
     assert panel.active_preset_name == ""
     assert panel.preset_dropdown.currentData() is None
-    assert not panel.delete_setup_button.isEnabled()
+    assert panel.delete_setup_button.isEnabled()
+    assert not panel.delete_selected_setup_action.isEnabled()
+    assert panel.delete_all_setups_action.isEnabled()
     reopened = PresetStore(panel.preset_store.root)
     assert [item["id"] for item in reopened.list_presets()[0]] == [other["id"]]
 
@@ -69,7 +71,7 @@ def test_delete_setup_failure_and_busy_guard(panel, monkeypatch):
     panel.refresh_presets(preset["id"])
     monkeypatch.setattr(panel, "confirm_delete_setup", lambda name: True)
     monkeypatch.setattr(panel.preset_store, "delete", Mock(side_effect=PermissionError("Access denied")))
-    panel.delete_setup_button.click()
+    panel.delete_selected_setup_action.trigger()
     assert panel.preset_dropdown.currentData() == preset["id"]
     assert "Access denied" in panel.preset_warning.text()
     panel.finish_page.worker = Mock()
@@ -82,15 +84,16 @@ def test_delete_setup_failure_and_busy_guard(panel, monkeypatch):
     panel.finish_page.worker = None
 
 
+@pytest.mark.parametrize("all_setups", [False, True])
 @pytest.mark.parametrize("action", ["yes", "cancel", "escape", "close"])
-def test_delete_setup_confirmation(panel, action):
+def test_delete_setup_confirmation(panel, action, all_setups):
     from PySide6.QtCore import QTimer, Qt
     from PySide6.QtWidgets import QMessageBox
 
     def respond():
         dialog = panel.findChild(QMessageBox)
         assert dialog is not None
-        assert "Selected setup" in dialog.text()
+        assert ("all saved installer setups" if all_setups else "Selected setup") in dialog.text()
         assert dialog.defaultButton() is dialog.button(QMessageBox.StandardButton.Cancel)
         if action == "escape":
             QTest.keyClick(dialog, Qt.Key.Key_Escape)
@@ -101,7 +104,7 @@ def test_delete_setup_confirmation(panel, action):
             dialog.button(button).click()
 
     QTimer.singleShot(0, respond)
-    assert panel.confirm_delete_setup("Selected setup") == (action == "yes")
+    assert panel.confirm_delete_setup("Selected setup", all_setups=all_setups) == (action == "yes")
 
 
 def populate(panel, tmp_path):
@@ -1237,3 +1240,130 @@ def test_installer_setup_dropdowns_load_reset_and_lock_during_build(panel, tmp_p
     assert panel.build_preset_dropdown.currentIndex() == 0
     assert panel.preset_store.load(preset["id"])
     panel.hide()
+
+
+def test_installer_backup_round_trip_conflicts_and_private_fields(panel, tmp_path):
+    import json
+    settings = capture_settings(panel)
+    settings['compiler_page.password_input'] = 'never-export-this'
+    preset = panel.preset_store.save('Example', settings)
+    path = tmp_path / 'backup.json'
+    assert panel.preset_store.export_setups(path) == (1, 0)
+    payload = json.loads(path.read_text())
+    assert 'never-export-this' not in path.read_text()
+    target = PresetStore(tmp_path / 'imported')
+    changed = capture_settings(panel)
+    changed['info_page.name_input'] = 'Different'
+    original = target.save('Example', changed)
+    assert target.import_setups(path) == (1, 0)
+    assert target.import_setups(path) == (0, 1)
+    items, _ = target.list_presets()
+    assert [item['name'] for item in items] == ['Example', 'Example (2)']
+    assert target.load(original['id'])['settings'] == changed
+    assert all(item['id'] != preset['id'] for item in items)
+    payload['saved_setups'].append({'invalid': True})
+    path.write_text(json.dumps(payload))
+    empty = PresetStore(tmp_path / 'empty')
+    with pytest.raises(ValueError):
+        empty.import_setups(path)
+    assert empty.list_presets() == ([], [])
+    payload.update(builder='python', saved_setups=[])
+    path.write_text(json.dumps(payload))
+    with pytest.raises(ValueError):
+        target.import_setups(path)
+
+
+def test_installer_delete_all_menu_and_busy_backup_guards(panel, monkeypatch, tmp_path):
+    panel.preset_store.save('One', capture_settings(panel))
+    panel.preset_store.save('Two', capture_settings(panel))
+    panel.refresh_presets()
+    assert panel.delete_setup_button.menu() is panel.delete_setup_menu
+    assert not panel.delete_selected_setup_action.isEnabled()
+    assert panel.delete_all_setups_action.isEnabled()
+    before = capture_settings(panel)
+    monkeypatch.setattr(panel, 'confirm_delete_setup', lambda *args, **kwargs: False)
+    panel.delete_all_setups_action.trigger()
+    assert len(panel.preset_store.list_presets()[0]) == 2
+    panel.host.building = True
+    panel.update_delete_setup_action()
+    assert not panel.finish_page.import_setups_button.isEnabled()
+    assert not panel.finish_page.export_setups_button.isEnabled()
+    monkeypatch.setattr(panel.preset_store, 'import_setups', Mock())
+    panel.import_setups(tmp_path / 'ignored.json')
+    panel.preset_store.import_setups.assert_not_called()
+    panel.host.building = False
+    panel.update_delete_setup_action()
+    monkeypatch.setattr(panel, 'confirm_delete_setup', lambda *args, **kwargs: True)
+    panel.delete_all_setups_action.trigger()
+    assert panel.preset_store.list_presets() == ([], [])
+    assert capture_settings(panel) == before
+    assert not panel.delete_setup_button.isEnabled()
+
+
+def test_installer_backup_preserves_draft_selection_and_layout(panel, tmp_path, monkeypatch):
+    from exe_builder.installer import panel as panel_module
+    preset = panel.preset_store.save('Saved', capture_settings(panel))
+    panel.refresh_presets(preset['id'])
+    panel.info_page.name_input.setText('Unsaved draft')
+    before = capture_settings(panel)
+    path = tmp_path / 'setups.json'
+    monkeypatch.setattr(panel_module.QFileDialog, 'getSaveFileName', lambda *args: (str(path), ''))
+    panel.export_setups()
+    monkeypatch.setattr(panel_module.QFileDialog, 'getOpenFileName', lambda *args: (str(path), ''))
+    panel.finish_page.import_setups_button.click()
+    assert capture_settings(panel) == before
+    assert panel.preset_dropdown.currentData() == preset['id']
+    assert panel.build_preset_dropdown.currentData() == preset['id']
+    panel.show()
+    panel.nav.setCurrentRow(9)
+    QApplication.processEvents()
+    panel.pages.setCurrentIndex(9)
+    QApplication.processEvents()
+    finish = panel.finish_page
+    finish.prepare()
+    QApplication.processEvents()
+    assert "Application Information" in finish.summary.toPlainText()
+    assert finish.export_setups_button.isVisible()
+    assert finish.import_setups_button.isVisible()
+    assert panel.pages.currentWidget().horizontalScrollBar().maximum() == 0
+    assert panel.pages.currentWidget().verticalScrollBar().maximum() == 0
+    assert finish.summary.height() > 50
+    assert finish.summary.geometry().bottom() < finish.backup_section.geometry().top()
+    panel.grab().save(str(tmp_path / "installer-backups.png"))
+    finish.details_toggle.setChecked(True)
+    assert finish.summary.isHidden()
+    assert finish.details.isVisible()
+    finish.details_toggle.setChecked(False)
+    panel.hide()
+
+
+def test_installer_backup_io_errors_and_partial_delete(panel, tmp_path, monkeypatch):
+    preset = panel.preset_store.save('First', capture_settings(panel))
+    panel.preset_store.save('Second', capture_settings(panel))
+    panel.refresh_presets(preset['id'])
+    panel.active_preset_id = preset['id']
+    panel.active_preset_name = preset['name']
+    panel.import_setups(tmp_path / 'missing.json')
+    assert 'Could not import' in panel.finish_page.save_status.text()
+    with pytest.raises(OSError):
+        panel.preset_store.export_setups(tmp_path / 'missing' / 'backup.json')
+    corrupt = panel.preset_store.root / 'corrupt.json'
+    corrupt.write_text('{broken')
+    path = tmp_path / 'backup.json'
+    assert panel.preset_store.export_setups(path) == (2, 1)
+    original_delete = panel.preset_store.delete
+
+    def delete(preset_id):
+        if preset_id == preset['id']:
+            original_delete(preset_id)
+        else:
+            raise PermissionError('Locked')
+
+    monkeypatch.setattr(panel.preset_store, 'delete', delete)
+    monkeypatch.setattr(panel, 'confirm_delete_setup', lambda *args, **kwargs: True)
+    panel.delete_all_setups()
+    assert panel.active_preset_id is None
+    assert len(panel.preset_store.list_presets()[0]) == 1
+    assert 'Deleted 1' in panel.finish_page.save_status.text()
+    assert 'Locked' in panel.finish_page.save_status.text()
+    assert corrupt.exists()

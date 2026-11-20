@@ -144,6 +144,10 @@ class PresetStore:
 
     def _read(self, path):
         data = json.loads(path.read_text(encoding="utf-8"))
+        return self._validate_preset(data)
+
+    @staticmethod
+    def _validate_preset(data):
         if not isinstance(data, dict) or data.get("schema_version") != 1:
             raise ValueError("Unsupported preset format.")
         preset_id = data.get("id")
@@ -156,6 +160,85 @@ class PresetStore:
         data["settings"] = migrate_settings(data.get("settings"))
         validate_settings(data.get("settings"))
         return data
+
+    @staticmethod
+    def _portable_settings(settings):
+        keys = {f"{page}.{field}" for bindings in (TEXT_FIELDS, BOOL_FIELDS)
+                for page, fields in bindings.items() for field in fields}
+        keys.update(("location", "files", "folder_edited", "shortcuts_edited", "password_required"))
+        return {key: value for key, value in settings.items() if key in keys}
+
+    def export_setups(self, path):
+        presets, errors = self.list_presets()
+        payload = dict(format="win11-exe-builder-saved-setups", version=2,
+                       builder="installer", saved_setups=[
+                           dict(schema_version=1, id=preset["id"], name=preset["name"],
+                                settings=self._portable_settings(preset["settings"]))
+                           for preset in presets])
+        path = Path(path)
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                             suffix=".tmp", delete=False) as stream:
+                temporary = Path(stream.name)
+                json.dump(payload, stream, ensure_ascii=False, indent=2)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+        return len(presets), len(errors)
+
+    def import_setups(self, path):
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        if (not isinstance(payload, dict)
+                or payload.get("format") != "win11-exe-builder-saved-setups"
+                or payload.get("version") != 2 or payload.get("builder") != "installer"
+                or not isinstance(payload.get("saved_setups"), list)):
+            raise ValueError("Choose an Installer Builder saved-setups backup.")
+        # Validate the entire collection before writing any presets.
+        imported = [self._validate_preset(item) for item in payload["saved_setups"]]
+        existing, _ = self.list_presets()
+        identities = [(item["name"], self._portable_settings(item["settings"])) for item in existing]
+        names = {item["name"].casefold() for item in existing}
+        added = skipped = 0
+        for item in imported:
+            settings = self._portable_settings(item["settings"])
+            identity = (item["name"], settings)
+            if identity in identities:
+                skipped += 1
+                continue
+            name, suffix = item["name"], 2
+            while name.casefold() in names:
+                if any(saved_name.casefold() == name.casefold() and saved_settings == settings
+                       for saved_name, saved_settings in identities):
+                    break
+                name = f"{item['name']} ({suffix})"
+                suffix += 1
+            if name.casefold() in names:
+                skipped += 1
+                continue
+            try:
+                self.save(name, settings)
+            except OSError as error:
+                raise OSError(f"Imported {added} setup(s) before saving failed: {error}") from error
+            identities.append(identity)
+            identities.append((name, settings))
+            names.add(name.casefold())
+            added += 1
+        return added, skipped
+
+    def delete_all(self):
+        presets, errors = self.list_presets()
+        deleted = 0
+        for preset in presets:
+            try:
+                self.delete(preset["id"])
+            except (OSError, ValueError) as error:
+                raise OSError(f"Deleted {deleted} setup(s) before deletion failed: {error}") from error
+            deleted += 1
+        return deleted, len(errors)
 
     def delete(self, preset_id):
         for path in self.root.glob("*.json"):
