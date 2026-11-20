@@ -1,8 +1,10 @@
 from pathlib import Path
 
+from exe_builder.ui.start_aligned_line_edit import StartAlignedLineEdit
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QCheckBox, QFileDialog, QHBoxLayout, QLabel, QListWidget,
     QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -26,7 +28,7 @@ class ApplicationFilesPage(QWidget):
         label = QLabel("Main application EXE (required when building only the installer)")
         layout.addWidget(label)
         executable_row = QHBoxLayout()
-        self.executable_input = QLineEdit()
+        self.executable_input = StartAlignedLineEdit()
         label.setBuddy(self.executable_input)
         self.executable_input.setPlaceholderText("Select your application's EXE")
         executable_row.addWidget(self.executable_input)

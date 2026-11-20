@@ -1,4 +1,5 @@
 from pathlib import Path, PureWindowsPath
+from exe_builder.ui.start_aligned_line_edit import StartAlignedLineEdit
 from .setup_config import windows_name
 
 from PySide6.QtCore import QSize, Qt, Signal
@@ -28,7 +29,7 @@ class CompilerSettingsPage(QWidget):
         )
         intro.setWordWrap(True)
         layout.addWidget(intro)
-        self.python_input = QLineEdit()
+        self.python_input = StartAlignedLineEdit()
         self.python_input.setReadOnly(True)
         self.python_input.setPlaceholderText("No installer Python selected")
         self.python_input.setMaximumWidth(450)
@@ -65,6 +66,7 @@ class CompilerSettingsPage(QWidget):
         layout.addWidget(self.output_save_status)
         self.filename_input = self.add_field(
             layout, "Installer filename (without .exe)", "Example: MyAppSetup",
+            start_aligned=True,
         )
         self.filename_input.setText("mysetup")
         self.sync_exe_name = QCheckBox("Use the application EXE filename")
@@ -197,13 +199,13 @@ class CompilerSettingsPage(QWidget):
             field.setMaximumWidth(300)
 
     def add_field(self, layout, title, placeholder, browse_action=None, revert_action=None,
-                  trailing_widget=None):
+                  trailing_widget=None, start_aligned=False):
         group = QVBoxLayout()
         group.setSpacing(4)
         label = QLabel(title)
         group.addWidget(label)
         row = QHBoxLayout()
-        field = QLineEdit()
+        field = StartAlignedLineEdit() if start_aligned or browse_action else QLineEdit()
         field.setFixedWidth(450)
         field.setPlaceholderText(placeholder)
         label.setBuddy(field)
