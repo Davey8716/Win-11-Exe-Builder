@@ -48,6 +48,7 @@ class InstallerPanel(QWidget):
         self.setStyleSheet(
             installer_stylesheet(use_runtime_font=False)
             + f"QWidget#installerPanel {{ background: {qcolor_name(Colors.WINDOW)}; }}"
+            + f"QPushButton:enabled:hover:!pressed {{ background: {qcolor_name(Colors.SURFACE_SELECTED_HOVER)}; }}"
             + vertical_scrollbar_style("QWidget#installerPanel")
         )
         shell = QVBoxLayout(self)
