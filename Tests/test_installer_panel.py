@@ -460,6 +460,8 @@ def test_python_selection_invalidates_readiness_and_updates_summary(panel, tmp_p
     assert panel.finish_page.build_button.isEnabled()
     assert sys.executable in panel.finish_page.summary.toPlainText()
     assert panel.python_version in panel.finish_page.summary.toPlainText()
+    interpreter = panel.finish_page.summary.document().find(sys.executable)
+    assert interpreter.charFormat().foreground().color() == Colors.SUCCESS
 
 
 def test_compiler_short_fields_keep_compact_widths_in_panel(panel):
@@ -1857,3 +1859,56 @@ def test_periodic_source_check_removes_inactive_entry(panel, tmp_path):
     assert panel.preset_store.list_presets()[0] == []
     assert panel.preset_warning.text() == ""
     panel.hide()
+
+
+@pytest.mark.parametrize("location", [0, 1, 2])
+def test_installer_review_colours_paths_and_keeps_notes_white(panel, tmp_path, monkeypatch, location):
+    from dataclasses import replace
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QTextEdit
+    from exe_builder.installer.setup_config import SetupConfig
+
+    panel.folder_page.location_input.setCurrentIndex(location)
+    panel.folder_page.custom_input.setText(str(tmp_path / "Custom & <location>"))
+    panel.folder_page.folder_input.setText("App & <folder>")
+    panel.folder_page.update_preview()
+    config = replace(SetupConfig.from_window(panel),
+        name="Product & <name>", publisher="Publisher & <company>", website="https://example.com/?a=1&b=2",
+        executable=str(tmp_path / "Main & <app>.exe"),
+        files=[("folder", str(tmp_path / "Extra & <files>")), ("file", str(tmp_path / "Data & <file>.txt"))],
+        documents={key: str(tmp_path / (key + " & <document>.txt")) for key in ("license", "before", "after")},
+        output_folder="", filename="Setup & <file>", icon=str(tmp_path / "Icon & <app>.ico"))
+    monkeypatch.setattr(SetupConfig, "from_window", lambda _: config)
+    finish = panel.finish_page
+    finish.prepare()
+    assert isinstance(finish.summary, QTextEdit)
+    assert finish.summary.isReadOnly()
+    document = finish.summary.document()
+
+    def check(value, colour):
+        cursor = document.find(value)
+        assert not cursor.isNull(), (value, finish.summary.toPlainText())
+        assert cursor.charFormat().foreground().color() == QColor(colour), value
+
+    for path in [config.executable, config.folder, config.custom_location, config.build_python,
+                 config.icon, config.filename + ".exe", config.shortcuts["folder"],
+                 *config.documents.values(), *(path for _, path in config.files)]:
+        if path:
+            check(path, Colors.SUCCESS)
+    preview = panel.folder_page.preview.text().split("\n")[0].partition(": ")[2]
+    check(preview, Colors.SUCCESS)
+    for text in ["Application Information", "Name: Product & <name>", "Publisher: Publisher & <company>",
+                 config.website, "Main executable:", " (default)", "Prompt for install mode:"]:
+        check(text, "white")
+    if location != 2:
+        check(" (inactive)", "white")
+    if location == 1:
+        check("<username> represents the Windows username.", "white")
+    assert "Main executable:\n" + config.executable in finish.summary.toPlainText()
+    assert finish.summary_text(config) == finish.summary.toPlainText()
+
+    config = replace(config, executable="", build_python="", icon="", documents=dict.fromkeys(config.documents, ""))
+    finish.prepare()
+    for text in ["Main executable: Not specified", "Python interpreter: Not selected",
+                 "Installer icon: Default installer icon", "Licence agreement file: Not specified"]:
+        check(text, "white")

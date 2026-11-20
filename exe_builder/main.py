@@ -1590,7 +1590,7 @@ class EXEBuilderApp(QWidget):
         python_mode_selector_layout.setSpacing(4)
         self.python_mode_btn.setText("Python")
         self.dotnet_mode_btn.setText("C# .NET")
-        for button in (self.python_mode_btn, self.dotnet_mode_btn):
+        for button in (self.dotnet_mode_btn, self.python_mode_btn):
             button.setFixedHeight(30)
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             python_mode_selector_layout.addWidget(button)
@@ -3603,7 +3603,7 @@ class EXEBuilderApp(QWidget):
         dotnet_mode_selector_layout = QVBoxLayout(self.dotnet_mode_selector)
         dotnet_mode_selector_layout.setContentsMargins(0, 0, 0, 0)
         dotnet_mode_selector_layout.setSpacing(4)
-        for button in (self.dotnet_python_mode_btn, self.dotnet_mode_sidebar_btn):
+        for button in (self.dotnet_mode_sidebar_btn, self.dotnet_python_mode_btn):
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             dotnet_mode_selector_layout.addWidget(button)
         dotnet_sidebar_layout.addWidget(self.dotnet_mode_selector)

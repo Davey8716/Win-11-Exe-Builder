@@ -193,15 +193,59 @@ def test_combined_summary_shows_planned_outputs_and_settings(window, tmp_path, m
     plans = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())
     application = combined.application_summary.text()
     installer = combined.installer_summary.text()
+    from html import escape
+    from exe_builder.ui.styles import Colors, qcolor_name
     for name, target, config in plans:
-        assert str(Path(target) / (name + ".exe")) in application
-        assert str(config.output) in installer
-    assert "Outputs (2;" in application
+        for path, summary in ((Path(target) / (name + ".exe"), application), (config.output, installer)):
+            assert f'<span style="color: {qcolor_name(Colors.SUCCESS)};">{escape(str(path))}</span>' in summary
+    assert "EXE outputs (2, preview):" in application
     assert ("Python interpreter:" if mode == "python" else "Runtime:") in application
     assert "Install location:" in installer
     assert "Version: 1.2" in installer
     assert "Newly built EXE and all files" in installer
     assert combined.status.text() == "Ready to build the EXE, then its installer."
+
+
+@pytest.mark.parametrize("location", [0, 1, 2])
+def test_summary_path_colours_and_literal_text(window, tmp_path, location):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QTextDocument
+    from exe_builder.ui.styles import Colors
+
+    combined = window.workflow_controller.combined
+    source = str(tmp_path / "Long folder & <source>" / "main.py")
+    icon = str(tmp_path / "Icon & <app>.ico")
+    license_path = str(tmp_path / "Terms & <conditions>.txt")
+    config = SetupConfig(name="Product & <name>", version="1.0", executable="",
+        publisher="Publisher & <company>", location=location,
+        custom_location=str(tmp_path / "Install & <custom>"), folder="App & <folder>",
+        documents={"license": license_path}, build_python=sys.executable,
+        output_folder=str(tmp_path), filename="Setup & <preview>",
+        shortcuts={"no_folder": False, "folder": "Menu & <folder>"})
+    values = {"icon": icon, "interpreter": sys.executable}
+    combined.update_summary(("python", values, config, None, None), source)
+
+    def check(label, green, white):
+        assert label.textFormat() == Qt.RichText
+        doc = QTextDocument()
+        doc.setHtml(label.text())
+        for value, colour in [(v, Colors.SUCCESS) for v in green] + [(v, Colors.WHITE) for v in white]:
+            cursor = doc.find(value)
+            assert not cursor.isNull(), (value, doc.toPlainText())
+            assert cursor.charFormat().foreground().color() == colour, value
+        return doc.toPlainText()
+
+    plain = check(combined.application_summary,
+        [source, icon, sys.executable], ["Entry script:", "Console: Visible", "EXE output: Not configured"])
+    assert "Entry script:\n" + source in plain
+    destination = str(Path(config.custom_location) / config.folder) if location == 2 else config.folder
+    check(combined.installer_summary,
+        [destination, license_path, sys.executable, str(config.output), "Menu & <folder>"],
+        ["Application: Product & <name>", "Publisher: Publisher & <company>", "Install location:"]
+        + (["Program Files" if location == 0 else "Current user's application folder"] if location != 2 else []))
+    combined.update_summary(("python", {}, replace(config, documents={}, build_python=""), None, None), "")
+    check(combined.application_summary, [], ["Entry script: Not configured", "Icon: Default", "Python interpreter: Not configured"])
+    check(combined.installer_summary, [], ["License: None", "Installer Python: Not configured"])
 
 
 def test_application_failure_never_starts_installer(window, tmp_path, monkeypatch):

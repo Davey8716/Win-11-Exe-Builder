@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QListWidget, QPlainTextEdit, QProgressBar, QPushButton, QRadioButton,
+    QListWidget, QPlainTextEdit, QTextEdit, QProgressBar, QPushButton, QRadioButton,
     QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
     QSizePolicy, QMessageBox, QMenu, QFileDialog,
 )
@@ -84,7 +84,7 @@ class InstallerPanel(QWidget):
         selector.setContentsMargins(0, 0, 0, 0)
         selector.setSpacing(4)
         self.mode_buttons = []
-        for mode, text in (("python", "Python"), ("dotnet", "C# .NET")):
+        for mode, text in (("dotnet", "C# .NET"), ("python", "Python")):
             button = QPushButton(text)
             button.setCheckable(True)
             button.setFont(build_mode_button_font())
@@ -205,7 +205,7 @@ class InstallerPanel(QWidget):
                 self.compiler_page.apply_compact_field_widths()
             choices = content.findChildren(QCheckBox) + content.findChildren(QRadioButton)
             controls = content.findChildren(QPushButton) + choices
-            for kind in (QLineEdit, QComboBox, QListWidget, QPlainTextEdit, QProgressBar):
+            for kind in (QLineEdit, QComboBox, QListWidget, QPlainTextEdit, QTextEdit, QProgressBar):
                 controls.extend(content.findChildren(kind))
             for control in controls:
                 if not control.testAttribute(Qt.WA_SetFont):
@@ -525,7 +525,7 @@ class InstallerPanel(QWidget):
         self.compiler_page.python_status.setText(getattr(result, "python_error", "") or (
             "" if result.python_version else "Checking dependencies…"))
         if self.nav.currentRow() == 9 and not self.finish_page.busy:
-            self.finish_page.summary.setPlainText(self.finish_page.summary_text(result.config))
+            self.finish_page.summary.setHtml(self.finish_page.summary_html(result.config))
         self.finish_page.artifact_exists = result.artifact_exists
         self.documentation_page.validation_label.setText(self._errors[6])
         self.compiler_page.validation_label.setText(self._errors[8])

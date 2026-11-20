@@ -1,14 +1,15 @@
 from pathlib import Path
+from html import escape
 import os
 from queue import Queue
 import threading
 import time
 
 from PySide6.QtCore import Signal, Qt, QTimer
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QFont, QTextDocument
 from PySide6.QtWidgets import (
     QCheckBox, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QPlainTextEdit,
-    QProgressBar, QPushButton, QVBoxLayout, QWidget,
+    QProgressBar, QPushButton, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from .build_setup import BuildThread
@@ -75,7 +76,7 @@ class FinishSetupPage(QWidget):
         intro = QLabel("Review your settings, then build the installer EXE. You can share it or run it to install your application.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
-        self.summary = QPlainTextEdit()
+        self.summary = QTextEdit()
         self.summary.setReadOnly(True)
         layout.addWidget(self.summary, 1)
         self.status = QLabel("Ready to build.")
@@ -229,7 +230,7 @@ class FinishSetupPage(QWidget):
     def prepare(self, build_error=None):
         try:
             config = SetupConfig.from_window(self.window)
-            self.summary.setPlainText(self.summary_text(config))
+            self.summary.setHtml(self.summary_html(config))
         except Exception as error:
             self.summary.setPlainText(str(error))
         self.summary.verticalScrollBar().setValue(0)
@@ -241,6 +242,12 @@ class FinishSetupPage(QWidget):
         self.update_actions(build_error=build_error)
 
     def summary_text(self, config):
+        """Return the review as plain text for callers that do not need colours."""
+        document = QTextDocument()
+        document.setHtml(self.summary_html(config))
+        return document.toPlainText()
+
+    def summary_html(self, config):
         # Display paths without resolving them on a potentially slow filesystem.
         from PySide6.QtCore import QStandardPaths
         output_folder = Path(config.output_folder or QStandardPaths.writableLocation(
@@ -248,10 +255,24 @@ class FinishSetupPage(QWidget):
         output = output_folder / (config.filename + ".exe")
 
         def value(text):
-            return text or "Not specified"
+            return escape(str(text or "Not specified"))
 
         def yes_no(checked):
             return "Yes" if checked else "No"
+
+        from .theme import SUCCESS
+
+        def path_row(label, path, placeholder="Not specified", note=""):
+            label = escape(label)
+            rendered = (f'<br><span style="color: {SUCCESS};">{escape(str(path))}</span>'
+                        if path else " " + escape(placeholder))
+            return label + ":" + rendered + escape(note)
+
+        preview, _, preview_note = self.window.folder_page.preview.text().partition("\n")
+        _, _, preview_path = preview.partition(": ")
+        preview_row = path_row("Example installation path", preview_path) if config.location != 2 or config.custom_location else "Example installation path: Enter a custom location above."
+        if preview_note:
+            preview_row += "<br>" + escape(preview_note)
 
         shortcuts = config.shortcuts
         inactive = " (inactive without a Start Menu folder)" if shortcuts["no_folder"] else ""
@@ -263,52 +284,50 @@ class FinishSetupPage(QWidget):
                 f"Website: {value(config.website)}",
             ]),
             ("Application Folder", [
-                f"Installation location: {self.window.folder_page.location_input.currentText()}",
-                f"Custom location: {value(config.custom_location)}"
-                + (" (inactive)" if config.location != 2 else ""),
-                f"Application folder name: {value(config.folder)}",
-                self.window.folder_page.preview.text(),
+                f"Installation location: {escape(self.window.folder_page.location_input.currentText())}",
+                path_row("Custom location", config.custom_location, note=" (inactive)" if config.location != 2 else ""),
+                path_row("Application folder", config.folder),
+                preview_row,
                 f"Allow installation folder changes: {yes_no(config.allow_folder_change)}",
             ]),
             ("Application Files", [
-                f"Main executable: {value(config.executable)}",
-                f"Offer to launch after installation: {yes_no(config.launch)}",
+                path_row("Main executable", config.executable),
+                f"Launch after installation: {yes_no(config.launch)}",
                 "Additional files and folders:",
-                *([f"  {kind.capitalize()}: {path}" for kind, path in config.files]
+                *([path_row(kind.capitalize(), path) for kind, path in config.files]
                   or ["  None selected"]),
             ]),
             ("Application Shortcuts", [
                 f"Shortcut directly in the Start Menu: {yes_no(shortcuts['no_folder'])}",
-                f"Start Menu folder name: {value(shortcuts['folder'])}{inactive}",
+                path_row("Start Menu folder", shortcuts["folder"], note=inactive),
                 f"Allow Start Menu folder name changes: {yes_no(shortcuts['change'])}{inactive}",
                 f"Allow skipping Start Menu folder creation: {yes_no(shortcuts['skip'])}{inactive}",
                 f"Website shortcut: {yes_no(shortcuts['website'])}{inactive}",
-                f"Offer a desktop shortcut: {yes_no(shortcuts['desktop'])}",
+                f"Desktop shortcut: {yes_no(shortcuts['desktop'])}",
             ]),
             ("Application Uninstaller", [
                 f"Create uninstaller: {yes_no(config.uninstaller['enabled'])}",
-                f"Show in Windows Settings > Installed apps: {yes_no(config.uninstaller['enabled'] and config.uninstaller['register'])}",
+                f"Show in Windows Settings &gt; Installed apps: {yes_no(config.uninstaller['enabled'] and config.uninstaller['register'])}",
                 "Files added or changed by the user will be kept.",
             ]),
             ("Application Documentation", [
-                f"Licence agreement file: {value(config.documents['license'])}",
-                f"Information before installation: {value(config.documents['before'])}",
-                f"Information after installation: {value(config.documents['after'])}",
+                path_row("Licence agreement file", config.documents["license"]),
+                path_row("Information before installation", config.documents["before"]),
+                path_row("Information after installation", config.documents["after"]),
             ]),
             ("Installation Mode", [
                 "Default installation mode: " + ("All users (requires administrator permission)" if config.mode == "admin"
                                            else "Current user only"),
                 f"Allow command-line installation mode changes: {yes_no(config.override_mode)}",
-                f"Ask for installation mode when the installer starts: {yes_no(config.ask_mode)}",
+                f"Prompt for install mode: {yes_no(config.ask_mode)}",
             ]),
             ("Compiler Settings", [
-                f"Python interpreter used for builds: {config.build_python or 'Not selected'}",
-                f"Python version: {self.window.python_version or 'Not checked'}",
-                f"Output folder: {output_folder}"
-                + (" (default)" if not config.output_folder else ""),
-                f"Installer filename: {config.filename}.exe",
-                f"Installer EXE: {output}",
-                f"Installer icon: {config.icon or 'Default installer icon'}",
+                path_row("Python interpreter", config.build_python, "Not selected"),
+                f"Python version: {escape(self.window.python_version or 'Not checked')}",
+                path_row("Output folder", output_folder, note=" (default)" if not config.output_folder else ""),
+                path_row("Installer filename", config.filename + ".exe"),
+                path_row("Installer EXE", output),
+                path_row("Installer icon", config.icon, "Default installer icon"),
                 "Installer password: " + ("Set (hidden)" if config.password else
                                       "Re-entry required" if self.window.compiler_page.needs_password()
                                       else "Not set"),
@@ -317,7 +336,10 @@ class FinishSetupPage(QWidget):
                     and self.window.compiler_page.encrypt_preference else yes_no(config.encrypt)),
             ]),
         ]
-        return "\n\n".join(title + "\n" + "\n".join(rows) for title, rows in sections)
+        return '<div style="color: white;">' + "".join(
+            f'<p style="margin-top: 12px; margin-bottom: 6px;"><b>{escape(title)}</b></p>'
+            + "".join(f'<p style="margin-top: 0px; margin-bottom: 8px;">{row}</p>' for row in rows)
+            for title, rows in sections) + "</div>"
 
     def update_actions(self, build_error=None):
         valid = self.output is not None and self.artifact_exists

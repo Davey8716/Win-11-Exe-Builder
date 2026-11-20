@@ -1,6 +1,7 @@
 """The explicit configure-two-pages, build-both workflow."""
 from dataclasses import dataclass, replace
 from datetime import datetime
+from html import escape
 from pathlib import Path
 import os
 import subprocess
@@ -121,7 +122,7 @@ class CombinedController(QWidget):
         nav = QVBoxLayout(sidebar)
         nav.setContentsMargins(10, 8, 10, 8)
         nav.setSpacing(4)
-        for label, mode in (("Python", "python"), ("C# .NET", "dotnet"),
+        for label, mode in (("C# .NET", "dotnet"), ("Python", "python"),
                             ("Installer Builder", "installer"), ("Build EXE + Installer", "combined")):
             button = QPushButton(label)
             button.setFont(build_mode_button_font())
@@ -231,6 +232,7 @@ class CombinedController(QWidget):
             label.setFont(QFont("Rubik", 11, QFont.Bold))
             label.setWordWrap(True)
             label.setTextFormat(Qt.PlainText)
+        summary.setTextFormat(Qt.RichText)
         for widget in (title, summary, status):
             content.addWidget(widget)
         content.addWidget(button, alignment=Qt.AlignHCenter)
@@ -311,52 +313,72 @@ class CombinedController(QWidget):
     def update_summary(self, context, source):
         mode, values, config, _, _ = context
         yes_no = lambda value: "Yes" if value else "No"
-        application = [f"{'Entry script' if mode == 'python' else 'Project'}: {source or 'Not configured'}",
-                       f"Icon: {values.get('icon') or 'Default'}"]
+        def text(value):
+            return escape(str(value))
+
+        def path_value(value):
+            return f'<span style="color: {qcolor_name(Colors.SUCCESS)};">{text(value)}</span>'
+
+        def path_row(label, value, placeholder="Not configured"):
+            return f"{text(label)}:<br>{path_value(value)}" if value else f"{text(label)}: {text(placeholder)}"
+
+        def render(rows):
+            return '<div style="color: white;">' + "<br><br>".join(rows) + "</div>"
+
+        application = [path_row("Entry script" if mode == "python" else "Project", source),
+                       path_row("Icon", values.get("icon"), "Default")]
         if mode == "python":
             application.extend([
-                f"Python interpreter: {values.get('interpreter') or 'Not configured'}",
+                path_row("Python interpreter", values.get("interpreter")),
                 f"Console: {'Hidden' if values.get('console_mode') == 'windowed' else 'Visible'}",
-                f"Append Python version: {yes_no(values.get('append_py_version'))}"])
+                f"Include Python version: {yes_no(values.get('append_py_version'))}"])
         else:
-            application.extend([f"Runtime: {values.get('runtime') or 'Not configured'}",
+            application.extend([f"Runtime: {text(values.get('runtime') or 'Not configured')}",
                 f"Self-contained: {yes_no(values.get('self_contained'))}",
                 f"Single file: {yes_no(values.get('single_file'))}",
                 f"Trim: {yes_no(values.get('trim'))}"])
         dropdown = self.app.date_time_dropdown if mode == "python" else self.app.dotnet_date_time_dropdown
-        application.append(f"Date/time naming: {dropdown.currentText()}")
+        application.append(f"Date/time naming: {text(dropdown.currentText())}")
         plans = []
         if values.get("output") and values.get("name"):
             try:
                 plans = self.plan_outputs(context, datetime.now())
             except (KeyError, ValueError, OSError):
                 pass
-        application.append(f"Outputs ({len(plans)}; names previewed at current time):" if plans else "EXE output: Not configured")
-        application.extend(str(Path(target) / (name + '.exe')) for name, target, _ in plans)
+        application.append(f"EXE outputs ({len(plans)}, preview):" if plans else "EXE output: Not configured")
+        application.extend(path_value(Path(target) / (name + '.exe')) for name, target, _ in plans)
         resolved = plans[0][2] if plans else config
-        location = ("Program Files", "Current user's application folder", config.custom_location)[config.location] if config.location in (0, 1, 2) else "Not configured"
-        installer = [f"Application: {resolved.name or 'Not configured'}",
-                     f"Version: {config.version or 'Not configured'}",
-                     f"Publisher: {config.publisher or 'Not set'}",
-                     f"Install location: {location} / {resolved.folder}",
+        if config.location in (0, 1):
+            location = text(("Program Files", "Current user's application folder")[config.location])
+            location += " / " + path_value(resolved.folder) if resolved.folder else ""
+            location = "Install location:<br>" + location
+        elif config.location == 2:
+            destination = str(Path(config.custom_location) / resolved.folder) if config.custom_location else ""
+            location = path_row("Install location", destination)
+        else:
+            location = "Install location: Not configured"
+        installer = [f"Application: {text(resolved.name or 'Not configured')}",
+                     f"Version: {text(config.version or 'Not configured')}",
+                     f"Publisher: {text(config.publisher or 'Not set')}",
+                     location,
                      f"Install mode: {'Administrator' if config.mode == 'admin' else 'Current user'}",
-                     f"Ask user: {yes_no(config.ask_mode)}",
+                     f"Prompt for install mode: {yes_no(config.ask_mode)}",
                      f"Allow folder changes: {yes_no(config.allow_folder_change)}",
                      f"Desktop shortcut: {yes_no(config.shortcuts.get('desktop'))}",
-                     f"Start Menu folder: {resolved.shortcuts.get('folder') if not config.shortcuts.get('no_folder', True) else 'None'}",
+                     path_row("Start Menu folder", resolved.shortcuts.get("folder") if not config.shortcuts.get("no_folder", True) else "", "None"),
                      f"Uninstaller: {yes_no(config.uninstaller.get('enabled', True))}",
                      f"Launch after installation: {yes_no(config.launch)}",
-                     f"License: {config.documents.get('license') or 'None'}",
+                     path_row("License", config.documents.get("license"), "None"),
                      f"Payload: Newly built EXE and all files in its output folder",
-                     f"Installer Python: {config.build_python or 'Not configured'}",
+                     path_row("Installer Python", config.build_python),
                      f"Password protection: {yes_no(bool(config.password))}",
                      f"Encryption: {yes_no(config.encrypt)}",
-                     "Installer outputs:"]
-        installer.extend(str(plan[2].output) for plan in plans)
+                     f"Installer outputs ({len(plans) or 1}, preview):"]
+        installer.extend(path_value(plan[2].output) for plan in plans)
         if not plans:
-            installer.append(str(config.output))
-        self.application_summary.setText("\n\n".join(application))
-        self.installer_summary.setText("\n\n".join(installer))
+            installer.append(path_value(config.output))
+        self.application_summary.setText(render(application))
+        self.installer_summary.setText(render(installer))
 
     def refresh(self):
         if getattr(self.app, "_loading_state", True):
