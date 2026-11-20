@@ -1,7 +1,10 @@
 from pathlib import Path
 import os
+from queue import Queue
+import threading
+import time
 
-from PySide6.QtCore import Signal, Qt
+from PySide6.QtCore import Signal, Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QPlainTextEdit,
@@ -57,6 +60,11 @@ class FinishSetupPage(QWidget):
         self.artifact_exists = False
         self.outcome = None
         self._cancelling = False
+        self._artifact_revision = 0
+        self._artifact_thread = None
+        self._artifact_results = Queue()
+        self._artifact_next_check = 0
+        self._artifact_action = None
         self.setObjectName("finishSetupPage")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QVBoxLayout(self)
@@ -154,6 +162,57 @@ class FinishSetupPage(QWidget):
         self.details_toggle.toggled.connect(self.show_build_details)
         layout.addWidget(self.details, 1)
         self.update_actions()
+        self.artifact_timer = QTimer(self)
+        self.artifact_timer.setInterval(100)
+        self.artifact_timer.timeout.connect(self.check_artifact)
+        self.artifact_timer.start()
+
+    def check_artifact(self):
+        """Poll plain worker results without blocking Qt on filesystem access."""
+        while not self._artifact_results.empty():
+            output, revision, exists = self._artifact_results.get_nowait()
+            if (output, revision) != (self.output, self._artifact_revision):
+                continue
+            self.artifact_exists = exists
+            self.update_actions()
+            action, self._artifact_action = self._artifact_action, None
+            if exists and action and action[1:] == (output, revision) and not self.busy:
+                action = action[0]
+                try:
+                    target = output if action == "run" else Path(output).parent
+                    os.startfile(str(target))
+                except OSError as error:
+                    self.status.setText(f"Could not {'run installer' if action == 'run' else 'open folder'}: {error}")
+        if self._artifact_thread is not None and self._artifact_thread.is_alive():
+            return
+        if self.busy or not self.output:
+            self._artifact_action = None
+            return
+        if time.monotonic() < self._artifact_next_check:
+            return
+        output, revision = self.output, self._artifact_revision
+        results = self._artifact_results
+
+        def probe():
+            try:
+                exists = Path(output).is_file()
+            except OSError:
+                exists = False
+            results.put((output, revision, exists))
+
+        self._artifact_next_check = time.monotonic() + 2
+        self._artifact_thread = threading.Thread(target=probe, daemon=True,
+                                                 name="Installer output check")
+        self._artifact_thread.start()
+
+    def request_artifact_action(self, action):
+        if self.busy or not self.output:
+            return
+        # Invalidate an in-flight periodic check; clicks require a fresh probe.
+        self._artifact_revision += 1
+        self._artifact_action = (action, self.output, self._artifact_revision)
+        self._artifact_next_check = 0
+        self.check_artifact()
 
     def show_build_details(self, visible):
         self.summary.setVisible(not visible)
@@ -343,6 +402,8 @@ class FinishSetupPage(QWidget):
         """Compile a checked snapshot for either manual or combined builds."""
         if self.busy:
             raise ValueError("An installer build is already running.")
+        self._artifact_revision += 1
+        self._artifact_action = None
         self.outcome = None
         self._cancelling = False
         self.status.setStyleSheet("color: white;")
@@ -372,6 +433,8 @@ class FinishSetupPage(QWidget):
             self.progress.setValue(value)
 
     def on_success(self, output):
+        self._artifact_revision += 1
+        self._artifact_next_check = 0
         self.output = output
         self.artifact_exists = True
         self.outcome = "success"
@@ -407,15 +470,7 @@ class FinishSetupPage(QWidget):
             self.worker.cancel()
 
     def run_setup(self):
-        if self.output and Path(self.output).is_file():
-            try:
-                os.startfile(str(self.output))
-            except OSError as error:
-                self.status.setText(f"Could not run installer: {error}")
+        self.request_artifact_action("run")
 
     def open_folder(self):
-        if self.output:
-            try:
-                os.startfile(str(Path(self.output).parent))
-            except OSError as error:
-                self.status.setText(f"Could not open folder: {error}")
+        self.request_artifact_action("folder")

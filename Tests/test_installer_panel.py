@@ -591,16 +591,22 @@ def test_password_checkbox_keeps_compiler_layout_stable(panel, height, tmp_path,
 
     monkeypatch.setattr("exe_builder.installer.validation.probe_python", slow_probe)
     for checked in (True, False, True, False):
+        pending_geometry = geometry()
         compiler.encrypt_files.click()
         assert compiler.encrypt_files.isChecked() is checked
         QApplication.processEvents()
         QTest.qWait(20)
-        assert geometry() == before
+        assert geometry() == pending_geometry
         QTest.qWait(150)
-        assert geometry() == before
+        assert geometry() == pending_geometry
         wait_validation(panel)
         QApplication.processEvents()
-        assert geometry() == before
+        # Empty messages collapse; a password error may extend the frame below
+        # the controls, but must never move them or change the scroll position.
+        assert geometry()[:2] == before[:2]
+        assert compiler.validation_label.isHidden() is not checked
+        if not checked:
+            assert geometry() == before
     panel.hide()
 
 
@@ -854,6 +860,81 @@ def test_build_page_keeps_existing_artifact_on_revisit(panel, tmp_path):
     panel.finish_page.prepare()
     assert panel.finish_page.run_button.isEnabled()
     assert output.read_bytes() == b"MZprevious"
+
+
+def wait_artifact(page, available):
+    deadline = time.perf_counter() + 4
+    while page.run_button.isEnabled() != available:
+        QApplication.processEvents()
+        if time.perf_counter() > deadline:
+            pytest.fail("Installer output availability did not update")
+        QTest.qWait(10)
+    assert page.folder_button.isEnabled() == available
+
+
+@pytest.mark.parametrize("remove_folder", [False, True])
+def test_installer_actions_track_deleted_and_restored_exe(panel, tmp_path, remove_folder):
+    folder = tmp_path / "output"
+    folder.mkdir()
+    output = folder / "Setup.exe"
+    output.write_bytes(b"MZ")
+    page = panel.finish_page
+    page.on_success(str(output))
+    wait_validation(panel)
+    wait_artifact(page, True)
+    output.unlink()
+    if remove_folder:
+        folder.rmdir()
+    wait_artifact(page, False)
+    folder.mkdir(exist_ok=True)
+    output.write_bytes(b"MZ")
+    wait_artifact(page, True)
+
+
+@pytest.mark.parametrize("action", ["run_setup", "open_folder"])
+def test_installer_action_rechecks_missing_exe(panel, tmp_path, monkeypatch, action):
+    page = panel.finish_page
+    output = tmp_path / "Setup.exe"
+    page.output = str(output)
+    page.artifact_exists = True
+    page.update_actions()
+    startfile = Mock()
+    monkeypatch.setattr("exe_builder.installer.finish_setup.os.startfile", startfile)
+    getattr(page, action)()
+    wait_artifact(page, False)
+    startfile.assert_not_called()
+
+
+def test_installer_monitor_ignores_stale_output_and_busy_actions(panel, tmp_path):
+    page = panel.finish_page
+    page.output = str(tmp_path / "new.exe")
+    page._artifact_results.put((str(tmp_path / "old.exe"), page._artifact_revision, True))
+    page.worker = Mock()
+    page.worker.isRunning.return_value = True
+    page.check_artifact()
+    page.run_setup()
+    page.open_folder()
+    assert page._artifact_action is None
+    assert not page.run_button.isEnabled()
+    assert not page.folder_button.isEnabled()
+
+
+@pytest.mark.parametrize("action", ["run_setup", "open_folder"])
+def test_installer_action_opens_existing_target_after_probe(panel, tmp_path, monkeypatch, action):
+    page = panel.finish_page
+    output = tmp_path / "Setup.exe"
+    output.write_bytes(b"MZ")
+    page.output = str(output)
+    startfile = Mock()
+    monkeypatch.setattr("exe_builder.installer.finish_setup.os.startfile", startfile)
+    getattr(page, action)()
+    deadline = time.perf_counter() + 4
+    while not startfile.called:
+        QApplication.processEvents()
+        if time.perf_counter() > deadline:
+            pytest.fail("Installer action did not complete")
+        QTest.qWait(10)
+    startfile.assert_called_once_with(str(output if action == "run_setup" else tmp_path))
 
 
 def test_failure_and_cancel_messages_survive_refresh(panel, tmp_path):

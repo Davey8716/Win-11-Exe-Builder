@@ -1,4 +1,5 @@
 from pathlib import Path
+from exe_builder.ui.optional_status_label import OptionalStatusLabel
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -14,17 +15,16 @@ class ApplicationDocumentationPage(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(36, 24, 36, 16)
-        layout.setSpacing(8)
+        layout.setSpacing(6)
         heading = QLabel("Application Documentation")
         layout.addWidget(heading)
         intro = QLabel("Select optional documents to display during installation. Leave a field empty to skip that document.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
-        layout.addSpacing(8)
         self.license_input = self.add_document(layout, "Licence agreement file")
         self.before_input = self.add_document(layout, "Information file shown before installation")
         self.after_input = self.add_document(layout, "Information file shown after installation")
-        self.validation_label = QLabel()
+        self.validation_label = OptionalStatusLabel()
         self.validation_label.setWordWrap(True)
         layout.addWidget(self.validation_label)
         layout.addStretch()
@@ -51,7 +51,6 @@ class ApplicationDocumentationPage(QWidget):
         row.addWidget(clear)
         row.addStretch()
         layout.addLayout(row)
-        layout.addSpacing(4)
         return field
 
     def browse_document(self, field, title):

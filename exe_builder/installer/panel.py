@@ -415,7 +415,7 @@ class InstallerPanel(QWidget):
         self._build_error = result.build_error
         self.python_version = result.python_version
         self.compiler_page.python_status.setText(getattr(result, "python_error", "") or (
-            "PySide6, PyInstaller and cryptography are available." if result.python_version else "Checking dependencies…"))
+            "" if result.python_version else "Checking dependencies…"))
         if self.nav.currentRow() == 9 and not self.finish_page.busy:
             self.finish_page.summary.setPlainText(self.finish_page.summary_text(result.config))
         self.finish_page.artifact_exists = result.artifact_exists

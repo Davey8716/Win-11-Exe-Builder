@@ -1,5 +1,6 @@
 from pathlib import Path, PureWindowsPath
 from exe_builder.ui.start_aligned_line_edit import StartAlignedLineEdit
+from exe_builder.ui.optional_status_label import OptionalStatusLabel
 from .setup_config import windows_name
 
 from PySide6.QtCore import QSize, Qt, Signal
@@ -20,7 +21,7 @@ class CompilerSettingsPage(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(36, 20, 36, 12)
-        layout.setSpacing(10)
+        layout.setSpacing(8)
         heading = QLabel("Compiler Settings")
         layout.addWidget(heading)
         intro = QLabel(
@@ -46,13 +47,12 @@ class CompilerSettingsPage(QWidget):
             python_actions.addWidget(button)
         python_actions.addStretch()
         layout.addLayout(python_actions)
-        self.python_status = QLabel()
+        self.python_status = OptionalStatusLabel()
         self.python_status.setWordWrap(True)
         self.python_status.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.python_status)
         self.python_browse.clicked.connect(self.browse_python)
         self.python_copy.clicked.connect(self.copy_install_command)
-        layout.addSpacing(6)
 
         self.output_folder_input = self.add_field(
             layout, "Installer output folder", "Leave empty to save to your Desktop",
@@ -109,7 +109,7 @@ class CompilerSettingsPage(QWidget):
         self.remove_password_requirement.setVisible(False)
         self.remove_password_requirement.toggled.connect(self.update_password_state)
         layout.addWidget(self.remove_password_requirement)
-        self.validation_label = QLabel()
+        self.validation_label = OptionalStatusLabel()
         self.validation_label.setWordWrap(True)
         layout.addWidget(self.validation_label)
         layout.addStretch()
