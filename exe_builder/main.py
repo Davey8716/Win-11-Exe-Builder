@@ -1283,6 +1283,14 @@ class EXEBuilderApp(QWidget):
             refresh_btns.setIconSize(QSize(*REFRESH_BUTTON_ICON_SIZE))
             refresh_btns.setFixedSize(*UTILITY_ICON_BUTTON_SIZE)
 
+        for button, field in (
+            (self.interpreter_refresh_btn, self.python_entry_input),
+            (self.icon_clear_btn, self.icon_path_input),
+            (self.script_clear_btn, self.script_path_input),
+            (self.output_refresh_btn, self.output_path_input),
+        ):
+            button.setFixedHeight(field.height())
+
         for output_paths in [
             self.env_sync_log_input,
             self.python_entry_input,
@@ -3361,6 +3369,7 @@ class EXEBuilderApp(QWidget):
             field.setPlaceholderText(placeholder)
             field.setFixedHeight(field.two_line_height())
             reset = utility_button(REFRESH_BUTTON_ICON, REFRESH_BUTTON_ICON_SIZE, REFRESH_BUTTON_TEXT)
+            reset.setFixedHeight(field.height())
             entry.addWidget(field)
             entry.addWidget(reset)
             layout.addLayout(entry)
@@ -3409,6 +3418,7 @@ class EXEBuilderApp(QWidget):
             self.dotnet_output_input.two_line_height()
         )
         self.dotnet_output_reset_btn = utility_button(REFRESH_BUTTON_ICON, REFRESH_BUTTON_ICON_SIZE, REFRESH_BUTTON_TEXT)
+        self.dotnet_output_reset_btn.setFixedHeight(self.dotnet_output_input.height())
         self.dotnet_output_reset_btn.clicked.connect(self.dotnet_publish_controller.reset_output_to_desktop)
         output_entry.addWidget(self.dotnet_output_input)
         output_entry.addWidget(self.dotnet_output_reset_btn)

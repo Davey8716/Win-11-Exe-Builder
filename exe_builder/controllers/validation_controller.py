@@ -299,7 +299,8 @@ class ValidationController:
 
         def set_button_icon(btn, visible, icon_path, icon_size, text):
             if hasattr(btn, "setFixedSize"):
-                btn.setFixedSize(*UTILITY_ICON_BUTTON_SIZE)
+                height = btn.height() if hasattr(btn, "height") else UTILITY_ICON_BUTTON_SIZE[1]
+                btn.setFixedSize(UTILITY_ICON_BUTTON_SIZE[0], height)
             if visible:
                 if hasattr(btn, "setIcon"):
                     btn.setIcon(QIcon(str(icon_path)))

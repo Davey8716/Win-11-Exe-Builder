@@ -659,7 +659,8 @@ class DotnetPublishController(QObject):
         output_reset = getattr(self.app, "dotnet_output_reset_btn", None)
         if output_reset is not None:
             if hasattr(output_reset, "setFixedSize"):
-                output_reset.setFixedSize(*UTILITY_ICON_BUTTON_SIZE)
+                height = output_reset.height() if hasattr(output_reset, "height") else UTILITY_ICON_BUTTON_SIZE[1]
+                output_reset.setFixedSize(UTILITY_ICON_BUTTON_SIZE[0], height)
             output_reset.setEnabled(not building and not output_is_desktop)
             if building or output_is_desktop:
                 output_reset.setStyleSheet(build_disabled_button())
@@ -727,7 +728,8 @@ class DotnetPublishController(QObject):
             if widget is None:
                 continue
             if hasattr(widget, "setFixedSize"):
-                widget.setFixedSize(*UTILITY_ICON_BUTTON_SIZE)
+                height = widget.height() if hasattr(widget, "height") else UTILITY_ICON_BUTTON_SIZE[1]
+                widget.setFixedSize(UTILITY_ICON_BUTTON_SIZE[0], height)
             disabled = building or not single_selection_utility_enabled.get(name, True)
             if disabled:
                 if hasattr(widget, "setIcon"):
