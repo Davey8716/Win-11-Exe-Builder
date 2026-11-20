@@ -33,7 +33,7 @@ class ApplicationInfoPage(QWidget):
         self.sync_hint.hide()
         layout.addWidget(self.sync_hint)
         self._executable = ""
-        self.sync_exe_name.toggled.connect(self.update_name_sync)
+        self.sync_exe_name.toggled.connect(self.name_sync_toggled)
         self.version_input = self.add_field(layout, "Application version (required)")
         self.publisher_input = self.add_field(layout, "Publisher (optional)")
         self.website_input = self.add_field(layout, "Website (optional)")
@@ -41,6 +41,11 @@ class ApplicationInfoPage(QWidget):
 
     def set_executable(self, executable):
         self._executable = executable.strip()
+        self.update_name_sync()
+
+    def name_sync_toggled(self, synced):
+        if not synced:
+            self.name_input.clear()
         self.update_name_sync()
 
     def set_built_executable(self, executable):

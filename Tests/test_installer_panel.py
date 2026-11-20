@@ -306,13 +306,54 @@ def test_application_name_sync_tracks_exe_and_preserves_custom_folders(panel):
     assert panel.shortcuts_page.folder_input.text() == "Custom Folder"
     info.sync_exe_name.setChecked(False)
     assert not info.name_input.isReadOnly()
-    assert info.name_input.text() == "Next"
+    assert info.name_input.text() == ""
+    panel.files_page.executable_input.setText(r"C:\builds\Changed.EXE")
+    assert info.name_input.text() == ""
     info.name_input.setText("Manual")
-    assert panel.files_page.executable_input.text().endswith("Next.EXE")
+    panel.files_page.executable_input.setText(r"C:\builds\Other.EXE")
+    assert info.name_input.text() == "Manual"
     info.sync_exe_name.setChecked(True)
     panel.files_page.executable_input.clear()
     assert info.name_input.text() == ""
     assert not info.sync_hint.isHidden()
+
+
+@pytest.mark.parametrize("manual_name", ["", "   "])
+def test_unsynced_application_name_requires_manual_name(panel, tmp_path, monkeypatch, manual_name):
+    from exe_builder.installer.setup_config import SetupConfig
+
+    monkeypatch.setattr("exe_builder.installer.validation.probe_python", lambda python: "3.14.10")
+    populate(panel, tmp_path)
+    info = panel.info_page
+    info.sync_exe_name.setChecked(True)
+    panel.refresh()
+    wait_validation(panel)
+    assert panel.continue_buttons[1].isEnabled()
+
+    info.sync_exe_name.setChecked(False)
+    assert info.name_input.text() == ""
+    assert not info.name_input.isReadOnly()
+    assert not panel.continue_buttons[1].isEnabled()
+    assert not panel.finish_page.build_button.isEnabled()
+    info.name_input.setText(manual_name)
+    panel.refresh()
+    wait_validation(panel)
+    assert panel.section_errors()[1]
+    assert not panel.continue_buttons[1].isEnabled()
+    assert not panel.finish_page.build_button.isEnabled()
+    panel.advance(1)
+    assert panel.pages.currentIndex() == 1
+    with pytest.raises(ValueError, match="name and version"):
+        SetupConfig.from_window(panel).validate(collect=False)
+
+    info.name_input.setText("Manual App")
+    panel.refresh()
+    wait_validation(panel)
+    assert not panel.section_errors()[1]
+    assert panel.continue_buttons[1].isEnabled()
+    panel.advance(1)
+    wait_validation(panel)
+    assert panel.pages.currentIndex() == 2
 
 
 def test_application_name_sync_preset_round_trip_and_legacy(panel, tmp_path):
@@ -358,7 +399,9 @@ def test_setup_filename_sync_is_independent_and_tracks_original_exe(panel):
     assert info.name_input.text() == "Next_Setup"
     compiler.sync_exe_name.setChecked(False)
     assert not compiler.filename_input.isReadOnly()
-    assert compiler.filename_input.text() == "Next_Setup_Setup"
+    assert compiler.filename_input.text() == ""
+    panel.files_page.executable_input.setText(r"C:\builds\Changed.exe")
+    assert compiler.filename_input.text() == ""
     compiler.filename_input.setText("ManualAgain")
     panel.files_page.executable_input.setText(r"C:\builds\Other.exe")
     assert compiler.filename_input.text() == "ManualAgain"
@@ -368,6 +411,45 @@ def test_setup_filename_sync_is_independent_and_tracks_original_exe(panel):
     assert not compiler.sync_hint.isHidden()
     panel.files_page.executable_input.setText(r"C:\builds\source.py")
     assert compiler.filename_input.text() == ""
+
+
+@pytest.mark.parametrize("manual_name", ["", "   "])
+def test_unsynced_setup_filename_requires_manual_name(panel, tmp_path, monkeypatch, manual_name):
+    from exe_builder.installer.setup_config import SetupConfig
+
+    monkeypatch.setattr("exe_builder.installer.validation.probe_python", lambda python: "3.14.10")
+    populate(panel, tmp_path)
+    compiler = panel.compiler_page
+    compiler.sync_exe_name.setChecked(True)
+    panel.refresh()
+    wait_validation(panel)
+    assert panel.continue_buttons[8].isEnabled()
+    panel.show_section(8)
+
+    compiler.sync_exe_name.setChecked(False)
+    assert compiler.filename_input.text() == ""
+    assert not panel.continue_buttons[8].isEnabled()
+    assert not panel.finish_page.build_button.isEnabled()
+    compiler.filename_input.setText(manual_name)
+    compiler.normalize_filename()
+    panel.refresh()
+    wait_validation(panel)
+    assert panel.section_errors()[8]
+    assert not panel.continue_buttons[8].isEnabled()
+    assert not panel.finish_page.build_button.isEnabled()
+    panel.advance(8)
+    assert panel.pages.currentIndex() == 8
+    with pytest.raises(ValueError, match="installer filename"):
+        SetupConfig.from_window(panel).validate(collect=False)
+
+    compiler.filename_input.setText("ManualAgain")
+    panel.refresh()
+    wait_validation(panel)
+    assert not panel.section_errors()[8]
+    assert panel.continue_buttons[8].isEnabled()
+    panel.advance(8)
+    wait_validation(panel)
+    assert panel.pages.currentIndex() == 9
 
 
 def test_setup_filename_sync_presets_and_output_path(panel, tmp_path):
@@ -391,6 +473,7 @@ def test_setup_filename_sync_presets_and_output_path(panel, tmp_path):
     legacy = dict(settings)
     legacy.pop("compiler_page.sync_exe_name")
     legacy["compiler_page.filename_input"] = "LegacySetup"
+    panel.compiler_page.sync_exe_name.setChecked(True)
     restore_settings(panel, legacy)
     assert not panel.compiler_page.sync_exe_name.isChecked()
     assert not panel.compiler_page.filename_input.isReadOnly()

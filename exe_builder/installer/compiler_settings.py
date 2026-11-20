@@ -82,7 +82,7 @@ class CompilerSettingsPage(QWidget):
         self.sync_hint.hide()
         layout.addWidget(self.sync_hint)
         self._executable = ""
-        self.sync_exe_name.toggled.connect(self.update_filename_sync)
+        self.sync_exe_name.toggled.connect(self.filename_sync_toggled)
         self.filename_input.editingFinished.connect(self.normalize_filename)
         self.icon_input = self.add_field(
             layout, "Installer icon (.ico, optional)", "Leave empty to use the default installer icon",
@@ -132,6 +132,11 @@ class CompilerSettingsPage(QWidget):
 
     def set_executable(self, executable):
         self._executable = executable.strip()
+        self.update_filename_sync()
+
+    def filename_sync_toggled(self, synced):
+        if not synced:
+            self.filename_input.clear()
         self.update_filename_sync()
 
     def update_filename_sync(self):
