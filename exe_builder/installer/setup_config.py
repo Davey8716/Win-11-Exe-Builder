@@ -3,7 +3,20 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path, PureWindowsPath
 import uuid
 import sys
+from urllib.parse import urlsplit
 from PySide6.QtCore import QStandardPaths
+
+
+def normalize_website_address(value):
+    value = value.strip()
+    if ":" not in value.split("/")[0] and not any(c.isspace() for c in value):
+        try:
+            host = urlsplit("https://" + value).hostname or ""
+            if "." in host and all(host.split(".")):
+                return "https://" + value
+        except ValueError:
+            pass
+    return value
 
 
 def windows_name(value):
@@ -179,7 +192,7 @@ class SetupConfig:
         selected_python = c.python_input.text()
         return cls(name=i.name_input.text().strip(), version=i.version_input.text().strip(),
                    build_python=selected_python.strip() if isinstance(selected_python, str) else "",
-                   publisher=i.publisher_input.text().strip(), website=i.website_input.text().strip(),
+                   publisher=i.publisher_input.text().strip(), website=normalize_website_address(i.website_input.text()),
                    executable=w.files_page.executable_input.text().strip(), files=w.files_page.selected_entries(),
                    name_from_executable=i.sync_exe_name.isChecked(),
                    folder_from_name=not f.folder_edited,

@@ -472,6 +472,69 @@ def test_compiler_short_fields_keep_compact_widths_in_panel(panel):
     panel.hide()
 
 
+def test_shortcut_location_choices_and_preset_restore(panel):
+    from exe_builder.installer.setup_presets import restore_settings
+
+    shortcuts = panel.shortcuts_page
+    direct_settings = capture_settings(panel)
+    assert shortcuts.no_start_menu_folder.isChecked()
+    assert not shortcuts.use_start_menu_folder.isChecked()
+    assert not shortcuts.folder_input.isEnabled()
+    assert shortcuts.desktop_shortcut.isEnabled()
+    assert "No Start Menu folder" in shortcuts.location_help.text()
+
+    shortcuts.use_start_menu_folder.click()
+    assert not shortcuts.no_start_menu_folder.isChecked()
+    assert shortcuts.folder_input.isEnabled()
+    shortcuts.website_shortcut.setChecked(True)
+    shortcuts.website_input.setText("https://example.com")
+    folder_settings = capture_settings(panel)
+    shortcuts.no_start_menu_folder.click()
+    assert not shortcuts.use_start_menu_folder.isChecked()
+    assert not shortcuts.website_input.isEnabled()
+    assert shortcuts.website_shortcut.isChecked()
+
+    restore_settings(panel, folder_settings)
+    assert shortcuts.use_start_menu_folder.isChecked()
+    assert not shortcuts.no_start_menu_folder.isChecked()
+    assert shortcuts.website_input.isEnabled()
+    restore_settings(panel, direct_settings)
+    assert shortcuts.no_start_menu_folder.isChecked()
+    assert not shortcuts.use_start_menu_folder.isChecked()
+    assert not shortcuts.folder_input.isEnabled()
+
+
+@pytest.mark.parametrize("address", ["", "not a website", "https://example.com", "www.youtube.com", "example.com"])
+def test_website_shortcut_requires_address_before_continuing(panel, tmp_path, address):
+    populate(panel, tmp_path)
+    shortcuts = panel.shortcuts_page
+    shortcuts.use_start_menu_folder.click()
+    shortcuts.website_shortcut.setChecked(True)
+    shortcuts.website_input.setText(address)
+    wait_validation(panel)
+    valid = address not in ("", "not a website")
+    assert shortcuts.is_complete() is valid
+    assert bool(panel._errors[4]) is not valid
+    assert panel.continue_buttons[4].isEnabled() is valid
+    assert shortcuts.website_help.isHidden() is valid
+    assert "required" in shortcuts.website_label.text()
+    if valid:
+        from exe_builder.installer.setup_config import SetupConfig
+        assert SetupConfig.from_window(panel).website.startswith("https://")
+        shortcuts.website_input.editingFinished.emit()
+        assert shortcuts.website_input.text().startswith("https://")
+        wait_validation(panel)
+    if not valid:
+        panel.nav.setCurrentRow(4)
+        panel.advance(4)
+        assert panel.nav.currentRow() == 4
+    shortcuts.website_shortcut.setChecked(False)
+    wait_validation(panel)
+    assert not panel._errors[4]
+    assert panel.continue_buttons[4].isEnabled()
+    assert shortcuts.website_help.isHidden()
+
+
 def test_website_shortcut_address_syncs_and_survives_preset_restore(panel):
     from exe_builder.installer.setup_config import SetupConfig
     from exe_builder.installer.setup_presets import restore_settings
