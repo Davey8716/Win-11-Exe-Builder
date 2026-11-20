@@ -18,7 +18,7 @@ from ..build.self_update import is_frozen_self_target, path_is_within
 from ..installer.setup_config import SetupConfig
 from ..installer.validation import ValidationCoordinator, validate_snapshot
 from ..ui.styles import (BUILD_ACTION_BUTTON_SIZE, Colors, MAIN_FRAME_STYLE,
-                         button_base, build_disabled_button, build_mode_button_font,
+                         button_base, build_disabled_button, build_mode_button_font, filled_button,
                          COMBO_BOX_STYLE, qcolor_name)
 from .dotnet_publish_controller import DOTNET_BUILD_ALL_SEQUENCES, dotnet_output_name
 
@@ -298,6 +298,7 @@ class CombinedController(QWidget):
         self.update_result_actions()
         if self.active:
             self.start.setEnabled(True)
+            self.start.setStyleSheet(button_base())
             return
         if self.app.build_mode != "combined":
             return
@@ -331,7 +332,8 @@ class CombinedController(QWidget):
         self.installer_status.setText("Checking installer settings…" if self.pending_check else
                                       "Installer ready to build" if ready else self.failure or "Configure the installer.")
         self.start.setEnabled(ready and not busy)
-        self.start.setStyleSheet(button_base() if ready else build_disabled_button())
+        self.start.setStyleSheet(
+            filled_button(Colors.SUCCESS) if self.start.isEnabled() else build_disabled_button())
 
     def validated(self, purpose, result):
         if purpose[0] == "ready":
@@ -393,6 +395,7 @@ class CombinedController(QWidget):
             self.phase = "application"
             self.workflow.pending = (self.mode, "combined")
             self.start.setText("Cancel")
+            self.start.setStyleSheet(button_base())
             self.status.setText("Building application…")
             self.progress.setRange(0, 0)
             if self.mode == "python":
@@ -510,6 +513,9 @@ class CombinedController(QWidget):
         data = item.data(Qt.UserRole) if item else None
         self.folder_button.setEnabled(bool(data) and not self.active)
         self.run_button.setEnabled(bool(data and data[0] == "Installer") and not self.active)
+        run_style = filled_button(Colors.SUCCESS) if self.run_button.isEnabled() else build_disabled_button()
+        if self.run_button.styleSheet() != run_style:
+            self.run_button.setStyleSheet(run_style)
 
     def open_folder(self):
         item = self.results.currentItem()
