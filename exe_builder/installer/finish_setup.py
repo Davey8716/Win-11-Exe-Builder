@@ -303,6 +303,7 @@ class FinishSetupPage(QWidget):
             self.window.active_preset_id = saved["id"]
             self.window.active_preset_name = saved["name"]
             self.window.refresh_presets(saved["id"])
+            self.window.save_active_setup()
             self.save_status.setText(f"Saved setup: {saved['name']}")
         except (OSError, ValueError) as error:
             self.save_status.setText(f"Could not save setup: {error}")

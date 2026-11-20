@@ -27,6 +27,7 @@ def panel(tmp_path):
     host = Mock(building=False, build_mode="installer", _installer_close_pending=False,
                 python_interpreter_path=sys.executable)
     host.python_entry_input = QLineEdit(sys.executable)
+    host.state_ctrl._state_dir.return_value = str(tmp_path / "state")
     host.python_entry_input.textChanged.connect(lambda text: setattr(host, "python_interpreter_path", text))
     widget = InstallerPanel(host, PresetStore(tmp_path / "presets"))
     widget.compiler_page.python_input.setText(sys.executable)
@@ -37,6 +38,65 @@ def panel(tmp_path):
     widget.validation.stop()
     widget.deleteLater()
     app.processEvents()
+
+
+def test_save_setup_remembers_selection_and_preserves_interpreter(panel, monkeypatch):
+    panel.initialize_interpreter()
+    panel.compiler_page.python_input.setText("C:/Independent/python.exe")
+    panel.compiler_page.password_input.setText("private-password")
+    monkeypatch.setattr("exe_builder.installer.finish_setup.prompt_setup_name",
+                        lambda *_: ("Remember me", True))
+    panel.finish_page.save_setup()
+    state = panel._read_installer_state()
+    assert state["active_preset_id"] == panel.active_preset_id
+    assert panel.active_preset_id is not None
+    assert state["python_interpreter_path"] == "C:/Independent/python.exe"
+    panel.compiler_page.python_input.setText(sys.executable)
+    assert panel._read_installer_state()["active_preset_id"] == panel.active_preset_id
+    assert "private-password" not in panel._installer_state_path().read_text()
+
+
+@pytest.mark.parametrize("action", ["new", "delete", "delete_all"])
+def test_clearing_active_setup_is_persisted(panel, monkeypatch, action):
+    saved = panel.preset_store.save("Remember me", capture_settings(panel))
+    panel.refresh_presets(saved["id"])
+    assert panel.load_selected_setup()
+    assert panel._read_installer_state()["active_preset_id"] == saved["id"]
+    monkeypatch.setattr(panel, "confirm_delete_setup", lambda *_, **__: True)
+    if action == "new":
+        panel.activate_preset(0)
+    elif action == "delete":
+        panel.delete_selected_setup()
+    else:
+        panel.delete_all_setups()
+    assert panel._read_installer_state()["active_preset_id"] is None
+
+
+def test_failed_manual_load_keeps_remembered_setup(panel, monkeypatch):
+    first = panel.preset_store.save("First", capture_settings(panel))
+    second = panel.preset_store.save("Second", capture_settings(panel))
+    panel.refresh_presets(first["id"])
+    assert panel.load_selected_setup()
+    panel.preset_store.delete(second["id"])
+    panel.preset_dropdown.setCurrentIndex(panel.preset_dropdown.findData(second["id"]))
+    assert not panel.load_selected_setup()
+    assert panel.active_preset_id == first["id"]
+    assert panel.preset_dropdown.currentData() == panel.build_preset_dropdown.currentData() == first["id"]
+    assert panel._read_installer_state()["active_preset_id"] == first["id"]
+
+
+def test_state_write_failure_keeps_previous_file_and_reports_warning(panel, monkeypatch):
+    panel.initialize_interpreter()
+    path = panel._installer_state_path()
+    previous = path.read_bytes()
+    def fail_replace(*_):
+        raise OSError("write blocked")
+    monkeypatch.setattr("os.replace", fail_replace)
+    panel.active_preset_id = "a" * 32
+    panel.save_active_setup()
+    assert path.read_bytes() == previous
+    assert "write blocked" in panel.preset_warning.text()
+    assert list(path.parent.iterdir()) == [path]
 
 
 def test_delete_selected_setup_preserves_forms_and_other_presets(panel, monkeypatch):
@@ -62,6 +122,8 @@ def test_delete_selected_setup_preserves_forms_and_other_presets(panel, monkeypa
     assert panel.delete_setup_button.isEnabled()
     assert not panel.delete_selected_setup_action.isEnabled()
     assert panel.delete_all_setups_action.isEnabled()
+
+    assert panel._read_installer_state()["active_preset_id"] is None
     reopened = PresetStore(panel.preset_store.root)
     assert [item["id"] for item in reopened.list_presets()[0]] == [other["id"]]
 

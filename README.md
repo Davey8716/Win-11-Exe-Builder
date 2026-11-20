@@ -339,6 +339,8 @@ Saved Python/C# setup backups now export version 2, including naming mode and th
 Python application type. Version 1 backups remain importable with automatic folder
 naming and Windowed defaults. Legacy Trim-only C# setups enable Self-contained.
 Installer interpreter paths stay in machine-local state, outside installer presets.
+Installer Builder also remembers the open saved setup in machine-local state and
+reloads its saved settings after restart. Unsaved edits and passwords are not restored.
 
 ---
 

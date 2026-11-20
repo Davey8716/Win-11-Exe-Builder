@@ -278,21 +278,25 @@ class InstallerPanel(QWidget):
         from exe_builder.ui.ui_diagnostics import UIDiagnostics
         self.diagnostics = UIDiagnostics.from_environment(self)
 
-    def initialize_interpreter(self, seed=True):
-        """Seed once from Python mode; subsequent changes are independent."""
+    def _installer_state_path(self):
         from pathlib import Path
-        from .setup_presets import PresetStore
         controller = getattr(self.host, "state_ctrl", None)
         base = (Path(controller._state_dir()) if controller is not None
-                else PresetStore().root.parent.parent / "EXEBuilder")
+                else self.preset_store.root.parent.parent / "EXEBuilder")
         self._interpreter_state_path = base / "installer_exe_builder_state.json"
+        return self._interpreter_state_path
+
+    def _read_installer_state(self):
         import json
         try:
-            state = json.loads(self._interpreter_state_path.read_text(encoding="utf-8"))
+            state = json.loads(self._installer_state_path().read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            state = {}
-        if not isinstance(state, dict):
-            state = {}
+            return {}
+        return state if isinstance(state, dict) else {}
+
+    def initialize_interpreter(self, seed=True):
+        """Seed once from Python mode; subsequent changes are independent."""
+        state = self._read_installer_state()
         if "python_interpreter_path" not in state and not seed:
             return
         selected = state.get("python_interpreter_path", getattr(self.host, "python_interpreter_path", ""))
@@ -303,22 +307,54 @@ class InstallerPanel(QWidget):
     def save_interpreter(self):
         if not self._interpreter_initialized:
             return
+        try:
+            self._update_installer_state(
+                python_interpreter_path=self.compiler_page.python_input.text().strip())
+        except OSError as error:
+            self.compiler_page.python_status.setText(f"Could not save interpreter: {error}")
+
+    def _update_installer_state(self, **changes):
+        """Atomically merge installer preferences without replacing other values."""
         import json
         import os
         import tempfile
-        path = self._interpreter_state_path
+        state = self._read_installer_state()
+        state.update(changes)
+        path = self._installer_state_path()
         temporary = None
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
                 temporary = stream.name
-                json.dump({"python_interpreter_path": self.compiler_page.python_input.text().strip()}, stream)
+                json.dump(state, stream)
             os.replace(temporary, path)
-        except OSError as error:
-            self.compiler_page.python_status.setText(f"Could not save interpreter: {error}")
         finally:
             if temporary and os.path.exists(temporary):
                 os.remove(temporary)
+
+    def save_active_setup(self):
+        try:
+            self._update_installer_state(active_preset_id=self.active_preset_id)
+        except OSError as error:
+            self.preset_warning.setText(f"Could not remember saved setup: {error}")
+            self.preset_warning.show()
+
+    def restore_active_setup(self):
+        preset_id = self._read_installer_state().get("active_preset_id")
+        if preset_id is None:
+            return
+        index = self.preset_dropdown.findData(preset_id) if isinstance(preset_id, str) else -1
+        if index > 0:
+            self.preset_dropdown.setCurrentIndex(index)
+            if self.load_selected_setup():
+                return
+        self.active_preset_id = None
+        self.active_preset_name = ""
+        self.preset_dropdown.setCurrentIndex(0)
+        self.sync_preset_selection(self.preset_dropdown, 0)
+        self.save_active_setup()
+        self.preset_warning.setText("The previously open saved setup could not be found or read. Started a new setup.")
+        self.preset_warning.show()
 
     def settings_changed(self, *_):
         if not self._restoring:
@@ -556,6 +592,7 @@ class InstallerPanel(QWidget):
             self.active_preset_id = None
             self.active_preset_name = ""
         self.refresh_presets()
+        self.save_active_setup()
 
     def delete_all_setups(self):
         if self.finish_page.busy or self.host.building or self.preset_dropdown.count() <= 1:
@@ -578,6 +615,7 @@ class InstallerPanel(QWidget):
                 self.active_preset_id = None
                 self.active_preset_name = ""
         self.refresh_presets(self.active_preset_id)
+        self.save_active_setup()
         self._setup_backup_status(message)
 
     def _setup_backup_status(self, message):
@@ -666,6 +704,7 @@ class InstallerPanel(QWidget):
         self.finish_page.artifact_exists = False
         self.finish_page.outcome = None
         self.refresh(purpose=("restore", bool(preset)))
+        self.save_active_setup()
         return True
 
 

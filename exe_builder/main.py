@@ -1363,6 +1363,7 @@ class EXEBuilderApp(QWidget):
         self._loading_state = False
         self.state_ctrl.load_state()
         self.installer_panel.initialize_interpreter(seed=False)
+        self.installer_panel.restore_active_setup()
         self.workflow_controller.restore_controls()
         self._connect_python_progression()
         self._update_dotnet_selection_summaries()

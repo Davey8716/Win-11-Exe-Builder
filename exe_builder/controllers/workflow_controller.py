@@ -255,6 +255,7 @@ class WorkflowController:
                 panel.active_preset_id = None
                 panel.active_preset_name = ""
                 panel.refresh_presets()
+                panel.save_active_setup()
             panel.files_page.executable_input.setText(artifact.executable)
             panel.files_page.files_list.clear()
             for kind, path in entries:

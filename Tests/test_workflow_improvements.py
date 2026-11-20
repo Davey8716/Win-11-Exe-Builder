@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 from exe_builder.build.build_settings import normalize_setup
 from exe_builder.controllers.workflow_controller import BuildArtifact
 from exe_builder.installer.setup_config import SetupConfig
+from exe_builder.installer.setup_presets import capture_settings
 
 
 @pytest.fixture
@@ -289,6 +290,76 @@ def test_installer_seeds_on_first_use_and_restores_its_own_interpreter(window):
     finally:
         reopened.suppress_exit_dialogue_enabled = True
         reopened.close()
+
+
+@pytest.mark.parametrize("mode", ["installer", "python"])
+def test_restart_reloads_saved_installer_setup_without_unsaved_edits(window, mode):
+    panel = window.installer_panel
+    window.set_build_mode("installer")
+    panel.info_page.name_input.setText("Saved application")
+    panel.compiler_page.encrypt_files.setChecked(True)
+    panel.compiler_page.password_input.setText("private-password")
+    saved = panel.preset_store.save("Remember me", capture_settings(panel))
+    panel.refresh_presets(saved["id"])
+    assert panel.load_selected_setup()
+    panel.info_page.name_input.setText("Unsaved change")
+    panel.compiler_page.python_input.setText("C:/Independent/python.exe")
+    window.set_build_mode(mode)
+    # Construct another app before closing the first: selection must already be on disk.
+    reopened = type(window)()
+    try:
+        restored = reopened.installer_panel
+        assert reopened.build_mode == mode
+        assert restored.active_preset_id == saved["id"]
+        assert restored.active_preset_name == saved["name"]
+        assert restored.preset_dropdown.currentData() == restored.build_preset_dropdown.currentData() == saved["id"]
+        assert restored.info_page.name_input.text() == "Saved application"
+        assert restored.compiler_page.python_input.text() == "C:/Independent/python.exe"
+        assert restored.compiler_page.password_input.text() == ""
+        assert restored.compiler_page.needs_password()
+    finally:
+        reopened.suppress_exit_dialogue_enabled = True
+        reopened.close()
+
+
+@pytest.mark.parametrize("problem", ["missing", "corrupt_setup", "corrupt_state", "invalid_state_type", "invalid_id"])
+def test_restart_tolerates_unavailable_installer_setup_and_bad_state(window, problem):
+    panel = window.installer_panel
+    saved = panel.preset_store.save("Remember me", capture_settings(panel))
+    panel.refresh_presets(saved["id"])
+    assert panel.load_selected_setup()
+    if problem == "missing":
+        panel.preset_store.delete(saved["id"])
+    elif problem == "corrupt_setup":
+        for path in panel.preset_store.root.glob("*.json"):
+            path.write_text("invalid JSON")
+    elif problem == "invalid_id":
+        panel._update_installer_state(active_preset_id=["invalid"])
+    else:
+        panel._installer_state_path().write_text("invalid JSON" if problem == "corrupt_state" else "[]")
+    reopened = type(window)()
+    try:
+        restored = reopened.installer_panel
+        assert restored.active_preset_id is None
+        assert restored.preset_dropdown.currentData() is None
+        assert restored.build_preset_dropdown.currentData() is None
+        assert restored.info_page.name_input.text() == ""
+        assert restored._read_installer_state().get("active_preset_id") is None
+        if problem in ("missing", "corrupt_setup", "invalid_id"):
+            assert "previously open saved setup" in restored.preset_warning.text()
+    finally:
+        reopened.suppress_exit_dialogue_enabled = True
+        reopened.close()
+
+
+def test_new_installer_handoff_clears_remembered_setup(window, tmp_path):
+    panel = window.installer_panel
+    saved = panel.preset_store.save("Remember me", capture_settings(panel))
+    panel.refresh_presets(saved["id"])
+    assert panel.load_selected_setup()
+    window.workflow_controller.apply_artifact(artifact(tmp_path), "new")
+    assert panel.active_preset_id is None
+    assert panel._read_installer_state()["active_preset_id"] is None
 
 
 def test_combined_action_cancel_does_not_compile(window, monkeypatch):
