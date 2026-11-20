@@ -784,7 +784,11 @@ def test_section_frames_fit_content_with_continue_directly_below(panel, size):
         content = panel.sections[index][1]
         # Only the content widget occupies the frame; no footer row remains.
         assert frame.layout().count() == 1
-        assert frame.height() <= max(frame.sizeHint().height(), frame.heightForWidth(frame.width()))
+        if content is panel.finish_page:
+            page = frame.parentWidget()
+            assert frame.geometry().bottom() == page.height() - page.layout().contentsMargins().bottom() - 1
+        else:
+            assert frame.height() <= max(frame.sizeHint().height(), frame.heightForWidth(frame.width()))
         assert content.geometry().bottom() < frame.height()
         if index < 9:
             button = panel.continue_buttons[index]

@@ -237,7 +237,9 @@ class InstallerPanel(QWidget):
                     break
                 content_layout.takeAt(content_layout.count() - 1)
             frame_layout.addWidget(content)
-            page_layout.addWidget(frame)
+            if content is self.finish_page:
+                frame.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+            page_layout.addWidget(frame, 1 if content is self.finish_page else 0)
             self.frames.append(frame)
             if index < 9:
                 button = QPushButton("Continue" if index else "Load Configuration and Continue")
@@ -246,7 +248,8 @@ class InstallerPanel(QWidget):
                 button.clicked.connect(lambda checked=False, index=index: self.advance(index))
                 page_layout.addWidget(button, alignment=Qt.AlignLeft | Qt.AlignTop)
                 self.continue_buttons.append(button)
-            page_layout.addStretch()
+            if content is not self.finish_page:
+                page_layout.addStretch()
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
             scroll.setWidget(page)
