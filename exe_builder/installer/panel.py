@@ -450,7 +450,7 @@ class InstallerPanel(QWidget):
                             "cancelled": "Build cancelled"}[self.finish_page.outcome]
                 elif not error:
                     text = ("Use Build Both to build the application and installer"
-                            if self.files_page.use_combined_build.isChecked() else "Ready to build")
+                            if self.files_page.use_combined_build.isChecked() else "")
             if self._validation_pending and available and (i == 9 or i == self.nav.currentRow()):
                 text = PENDING
             if self.statuses[i].text() != text:

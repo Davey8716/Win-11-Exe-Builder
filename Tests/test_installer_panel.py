@@ -617,7 +617,7 @@ def test_guided_progression_and_readiness(panel, tmp_path):
         assert panel.nav.currentRow() == index + 1
     assert panel.finish_page.build_button.isEnabled()
     assert qcolor_name(Colors.SUCCESS) in panel.frames[9].styleSheet()
-    assert panel.statuses[9].text() == "Ready to build"
+    assert panel.statuses[9].text() == ""
     panel.files_page.use_combined_build.setChecked(True)
     panel.refresh()
     wait_validation(panel)
@@ -628,12 +628,24 @@ def test_guided_progression_and_readiness(panel, tmp_path):
     panel.refresh()
     wait_validation(panel)
     assert panel.finish_page.build_button.isEnabled()
-    assert panel.statuses[9].text() == "Ready to build"
+    assert panel.statuses[9].text() == ""
     panel.info_page.name_input.clear()
     panel.refresh()
     wait_validation(panel)
     assert not panel.finish_page.build_button.isEnabled()
     assert qcolor_name(Colors.ERROR) in panel.frames[1].styleSheet()
+
+
+def test_ready_installer_keeps_only_the_main_ready_message(panel):
+    panel._reachable = 9
+    panel._errors = [None] * 9
+    panel._build_error = None
+    panel._validation_pending = False
+    panel.nav.setCurrentRow(9)
+    panel._render_validation()
+
+    assert panel.statuses[9].text() == ""
+    assert panel.finish_page.status.text() == "Ready to build installer."
 
 
 def test_build_validation_uses_neutral_colour_before_result(panel, tmp_path, monkeypatch):
