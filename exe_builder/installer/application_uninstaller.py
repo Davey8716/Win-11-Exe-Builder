@@ -20,6 +20,8 @@ class ApplicationUninstallerPage(QWidget):
         self.register_app.setChecked(True)
         for control in (self.create_uninstaller, self.register_app):
             layout.addWidget(control)
+        self.register_help = QLabel('Requires “Create an uninstaller”.')
+        layout.addWidget(self.register_help)
         self.create_uninstaller.setToolTip("Uninstall removes installed files and shortcuts. Files you added or changed will be kept.")
         layout.addStretch()
         self.create_uninstaller.toggled.connect(self.update_controls)
@@ -27,4 +29,7 @@ class ApplicationUninstallerPage(QWidget):
 
     def update_controls(self):
         enabled = self.create_uninstaller.isChecked()
+        if not enabled:
+            self.register_app.setChecked(False)
         self.register_app.setEnabled(enabled)
+        self.register_help.setVisible(not enabled)
