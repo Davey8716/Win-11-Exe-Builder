@@ -766,6 +766,9 @@ class DotnetPublishController(QObject):
                 self._outcome = None
                 self._set_status(self._ready_publish_status() if not error else error)
 
+        if hasattr(self.app, "_update_readiness_borders"):
+            self.app._update_readiness_borders("dotnet")
+
     def publish(self):
         if getattr(self.app, "building", False):
             self.cancel()

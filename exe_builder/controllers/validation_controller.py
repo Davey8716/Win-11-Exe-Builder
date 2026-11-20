@@ -923,4 +923,6 @@ class ValidationController:
 
         # 🔑 restore toggle styling (it gets wiped during validation cycles)
         app.appened_py_version.setStyleSheet(APPEND_PY_VERSION_STYLE)
+        if hasattr(app, "_update_readiness_borders"):
+            app._update_readiness_borders("python")
 

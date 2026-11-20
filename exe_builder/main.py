@@ -1486,6 +1486,7 @@ class EXEBuilderApp(QWidget):
             button.clicked.connect(callback)
             return button
 
+        self._python_readiness_controls = {label: controls for label, _, controls in sections}
         for label, title, controls in sections:
             page = QWidget()
             layout = QVBoxLayout(page)
@@ -2982,6 +2983,49 @@ class EXEBuilderApp(QWidget):
         self._update_python_progression_controls()
         self._update_build_summary()
         self._update_python_selection_summaries()
+        self._update_readiness_borders("python")
+
+    def _update_readiness_borders(self, mode):
+        """Keep each page's content borders in sync with its continuation rules."""
+        controls = getattr(self, f"_{mode}_readiness_controls", {})
+        if not controls:
+            return
+        building = getattr(self, "building", False)
+        if mode == "python":
+            ready = {
+                "Environment Sync": True,
+                "Interpreter": bool(self.python_entry_input.text()),
+                "Icons": True,
+                "File": bool(self.script_path_input.text()),
+                "Output": bool(self.output_path_input.text() and not executable_name_error(self.exe_name_input.text())),
+                "Build": self.build_btn.isEnabled() and not building,
+            }
+            summaries = self.python_selection_summaries
+            build_summary = self.build_summary_frame
+        else:
+            ready = {
+                "Icons Select": True,
+                "File Select": self._dotnet_project_is_valid(),
+                "Output Select": self._dotnet_output_is_ready(),
+                "Build": self.dotnet_publish_btn.isEnabled() and not building,
+            }
+            summaries = self.dotnet_selection_summaries
+            build_summary = self.dotnet_build_summary_frame
+        marker = "/* readiness border */"
+        for label, content in controls.items():
+            frames = [content, *content.findChildren(QFrame)]
+            if label in summaries:
+                frames.append(summaries[label][1])
+            if label == "Build":
+                frames.append(build_summary)
+            color = qcolor_name(Colors.SUCCESS if ready[label] and not building else Colors.ERROR)
+            for frame in frames:
+                if frame.objectName() != "configurationFrame":
+                    continue
+                base = frame.styleSheet().split(marker)[0].rstrip()
+                style = base + f"\n{marker}\nQFrame#configurationFrame, QWidget#configurationFrame {{ border-color: {color}; }}"
+                if frame.styleSheet() != style:
+                    frame.setStyleSheet(style)
 
     def _dotnet_project_is_valid(self):
         """Return whether the selected C# project can advance the workflow."""
@@ -3035,6 +3079,7 @@ class EXEBuilderApp(QWidget):
         if self.dotnet_section_nav.currentRow() > reachable:
             self.dotnet_section_nav.setCurrentRow(reachable)
         self._update_dotnet_progression_controls()
+        self._update_readiness_borders("dotnet")
 
     def _complete_dotnet_step(self, index):
         self._completed_dotnet_steps.add(index)
@@ -3552,6 +3597,7 @@ class EXEBuilderApp(QWidget):
             button.clicked.connect(callback)
             return button
 
+        self._dotnet_readiness_controls = {label: controls for label, _, controls in sections}
         for label, heading, controls in sections:
             page = QWidget()
             layout = QVBoxLayout(page)
