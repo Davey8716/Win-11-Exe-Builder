@@ -1,5 +1,7 @@
 import pytest
-from PySide6.QtWidgets import QApplication, QPushButton
+from types import SimpleNamespace
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton, QTextEdit
 
 from exe_builder.ui.styles import (
     BUILD_OPTIONS_DIALOG_STYLE,
@@ -13,13 +15,58 @@ from exe_builder.ui.styles import (
 import exe_builder.ui.styles as styles
 
 
-def test_build_mode_buttons_match_dropdown_typography():
+def test_dropdown_editor_and_popup_use_the_same_point_size():
+    QApplication.instance() or QApplication([])
+    combo = QComboBox()
+    combo.setEditable(True)
+    combo.setStyleSheet(styles.COMBO_BOX_STYLE)
+    combo.lineEdit().setStyleSheet(styles.COMBO_BOX_LINE_EDIT_STYLE)
+    for widget in (combo, combo.lineEdit(), combo.view()):
+        widget.ensurePolished()
+        assert widget.font().family() == "Rubik"
+        assert widget.font().pointSizeF() == 12
+
+
+@pytest.mark.parametrize("style", [
+    styles.SCRIPT_PICKER_LABEL_STYLE,
+    styles.TOOLTIP_STYLE,
+])
+def test_dialog_and_tooltip_copy_use_form_body_point_size(style):
+    QApplication.instance() or QApplication([])
+    label = QLabel("Application settings")
+    label.setStyleSheet(style)
+    label.ensurePolished()
+    assert label.font().family() == "Rubik"
+    assert label.font().pointSizeF() == 11
+
+
+@pytest.mark.parametrize("method", ["_tick_eta", "update_eta_loop"])
+def test_build_timer_preserves_status_typography(monkeypatch, method):
+    from exe_builder.controllers import build_controller
+
+    QApplication.instance() or QApplication([])
+    status = QTextEdit()
+    status.setFont(QFont("Rubik", 12, QFont.Bold))
+    original = QFont(status.font())
+    app = SimpleNamespace(
+        _eta_running=True, building=True, build_start_time=0,
+        last_build_seconds=30, status_label=status,
+        set_status=status.setPlainText,
+    )
+    controller = build_controller.BuildController(app)
+    monkeypatch.setattr(build_controller.QTimer, "singleShot", lambda *_args: None)
+    getattr(controller, method)()
+    assert status.font() == original
+    assert "Building..." in status.toPlainText()
+
+
+def test_build_mode_buttons_use_compact_navigation_typography():
     QApplication.instance() or QApplication([])
 
     for button in (QPushButton("Python"), QPushButton("C# .NET")):
         button.setFont(build_mode_button_font())
         font = button.font()
-        assert font.family() == "Rubik UI"
+        assert font.family() == "Rubik"
         assert font.pointSize() == 10
         assert font.weight() == styles.QFont.DemiBold
 

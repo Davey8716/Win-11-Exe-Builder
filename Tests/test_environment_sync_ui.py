@@ -44,7 +44,7 @@ def test_environment_sync_table_uses_uniform_six_pixel_padding():
 def test_environment_sync_content_uses_shared_section_typography_and_geometry():
     assert "ENV_SYNC_CONTENT_FONT_SIZE = 11" in MAIN_SOURCE
     assert "ENV_SYNC_TABLE_ROW_VERTICAL_PADDING = 6" in MAIN_SOURCE
-    assert '"Rubik UI", ENV_SYNC_CONTENT_FONT_SIZE, QFont.Bold' in MAIN_SOURCE
+    assert '"Rubik", ENV_SYNC_CONTENT_FONT_SIZE, QFont.Bold' in MAIN_SOURCE
     assert "self.env_sync_warning_label.setFont(self.env_sync_content_font)" in MAIN_SOURCE
     assert "label.setFont(self.env_sync_content_font)" in MAIN_SOURCE
     assert "env_sync_font_metrics.height() + ENV_SYNC_TABLE_ROW_VERTICAL_PADDING" in MAIN_SOURCE
@@ -52,7 +52,7 @@ def test_environment_sync_content_uses_shared_section_typography_and_geometry():
 
 
 def test_environment_sync_subframes_use_shared_control_typography():
-    assert 'font-family: "Rubik UI";' in STYLES_SOURCE
+    assert 'font-family: "Rubik";' in STYLES_SOURCE
     assert "font-size: 11pt;" in STYLES_SOURCE
     assert "ENV_SYNC_STATUS_LINE_STYLE" in STYLES_SOURCE
     assert "ENV_SYNC_SCROLL_AREA_STYLE" in STYLES_SOURCE

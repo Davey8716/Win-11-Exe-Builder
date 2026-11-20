@@ -8,7 +8,7 @@ class PathDisplayLineEdit(QLineEdit):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFont(QFont("Rubik UI", 11, QFont.Bold))
+        self.setFont(QFont("Rubik", 11, QFont.Bold))
         self.setReadOnly(True)
         self.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.setFixedHeight(self.two_line_height())

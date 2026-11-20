@@ -39,8 +39,8 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
         assert build_options_grid.itemAtPosition(4, 0).widget() is window.open_app_data_btn
         assert build_options_grid.itemAtPosition(2, 1).widget() is window.pin_built_exe_after_build
         close_font = window.build_options_close_btn.font()
-        assert close_font.family() == "Rubik UI"
-        assert close_font.pointSize() == 13
+        assert close_font.family() == "Rubik"
+        assert close_font.pointSize() == 12
         assert close_font.bold()
         assert window.status_label.size().width() == 420
         assert window.status_label.size().height() == 120

@@ -1,5 +1,4 @@
 import datetime,os,sys,subprocess,time,warnings,threading
-from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QMessageBox
 from ..build.bundle_validation import validate_bundle_inputs
 from ..build.output_name import executable_name_error
@@ -431,8 +430,7 @@ class BuildController(QObject):
         est_total = app.last_build_seconds
         remaining = max(est_total - elapsed, 0)
 
-        app.status_label.setFont(QFont("Rubik UI", 13, QFont.Bold))
-         # 🔑 USE CENTRAL METHOD (keeps alignment + padding)
+        # 🔑 USE CENTRAL METHOD (keeps alignment + padding)
         self.app.set_status(
             f"Building... {elapsed}s elapsed\napprox {remaining}s remaining"
         )
@@ -2090,8 +2088,6 @@ class BuildController(QObject):
         elapsed = int(time.time() - self.app.build_start_time)
         est_total = self.app.last_build_seconds
         remaining = max(est_total - elapsed, 0)
-
-        self.app.status_label.setFont(QFont("Rubik UI", 13, QFont.Bold))
 
         # 🔑 USE CENTRAL METHOD (keeps alignment + padding)
         self.app.set_status(

@@ -54,7 +54,7 @@ BUILD_ACTION_BUTTON_SIZE = (180, 35)
 
 def build_mode_button_font() -> QFont:
     """Return the typography shared by the build-mode toggle buttons."""
-    return QFont("Rubik UI", 10, QFont.DemiBold)
+    return QFont("Rubik", 10, QFont.DemiBold)
 
 
 def apply_build_mode_button_state(
@@ -169,8 +169,8 @@ def combo_box_popup_style(owner_selector: str = "QAbstractItemView") -> str:
         background-color: {qcolor_name(Colors.PANEL_BG)};
         color: {qcolor_name(Colors.TEXT_LIGHT)};
         selection-background-color: {qcolor_name(Colors.SELECTION_BG)};
-        font-family: "Rubik UI";
-        font-size: 15px;
+        font-family: "Rubik";
+        font-size: 12pt;
         font-weight: bold;
         border-radius: 4px;
     }}
@@ -525,8 +525,9 @@ COMBO_BOX_STYLE = f"""
         border: 2px solid {qcolor_name(Colors.BLACK)};
         border-radius: 4px;
         padding: 3px;
+        font-family: "Rubik";
         font-weight:bold;
-        font-size: 15px;
+        font-size: 12pt;
     }}
 
     QComboBox::drop-down {{
@@ -563,8 +564,8 @@ COMBO_BOX_LINE_EDIT_STYLE = f"""
         border-radius: 4px;
         padding-left: 18px;
         padding-right: 8px;
-        font-family: "Rubik UI";
-        font-size: 15px;
+        font-family: "Rubik";
+        font-size: 12pt;
         font-weight: bold;
     }}
 
@@ -582,7 +583,7 @@ ENV_SYNC_STATUS_LINE_STYLE = f"""
         border: 2px solid {qcolor_name(Colors.BLACK)};
         border-radius: 4px;
         padding: 3px 8px;
-        font-family: "Rubik UI";
+        font-family: "Rubik";
         font-size: 11pt;
         font-weight: bold;
     }}
@@ -602,7 +603,7 @@ ENV_SYNC_SCROLL_AREA_STYLE = f"""
         border: 2px solid {qcolor_name(Colors.BLACK)};
         border-radius: 4px;
         color: {qcolor_name(Colors.TEXT_LIGHT)};
-        font-family: "Rubik UI";
+        font-family: "Rubik";
         font-size: 11pt;
         font-weight: bold;
     }}
@@ -844,8 +845,8 @@ SCRIPT_PICKER_FRAME_STYLE = f"""
 SCRIPT_PICKER_LABEL_STYLE = f"""
     QLabel {{
         color: {qcolor_name(Colors.TEXT_LIGHT)};
-        font-family: "Rubik UI";
-        font-size: 13px;
+        font-family: "Rubik";
+        font-size: 11pt;
         font-weight: bold;
     }}
 """
@@ -857,8 +858,8 @@ SCRIPT_PICKER_DROPDOWN_STYLE = f"""
         border: 2px solid {qcolor_name(Colors.BLACK)};
         border-radius: 4px;
         padding: 4px 8px;
-        font-family: "Rubik UI";
-        font-size: 13px;
+        font-family: "Rubik";
+        font-size: 11pt;
         font-weight: bold;
     }}
 
@@ -878,8 +879,8 @@ SCRIPT_PICKER_DROPDOWN_STYLE = f"""
         background-color: {qcolor_name(Colors.PANEL_BG)};
         color: {qcolor_name(Colors.TEXT_LIGHT)};
         selection-background-color: {qcolor_name(Colors.SELECTION_BG)};
-        font-family: "Rubik UI";
-        font-size: 13px;
+        font-family: "Rubik";
+        font-size: 11pt;
         font-weight: bold;
         border: none;
     }}
@@ -894,8 +895,8 @@ SCRIPT_PICKER_CONFIRM_STYLE = f"""
         border: 2px solid {qcolor_name(Colors.BLACK)};
         border-radius: 4px;
         padding: 6px 10px;
-        font-family: "Rubik UI";
-        font-size: 13px;
+        font-family: "Rubik";
+        font-size: 11pt;
         font-weight: bold;
     }}
 
@@ -917,8 +918,8 @@ CONFIRMATION_MESSAGE_BOX_STYLE = f"""
 
     QMessageBox QLabel {{
         color: {qcolor_name(Colors.TEXT_LIGHT)};
-        font-family: "Rubik UI";
-        font-size: 13px;
+        font-family: "Rubik";
+        font-size: 11pt;
         font-weight: bold;
     }}
 
@@ -930,8 +931,8 @@ CONFIRMATION_MESSAGE_BOX_STYLE = f"""
         min-width: 80px;
         min-height: 28px;
         padding: 4px 12px;
-        font-family: "Rubik UI";
-        font-size: 13px;
+        font-family: "Rubik";
+        font-size: 11pt;
         font-weight: bold;
     }}
 
@@ -954,6 +955,6 @@ TOOLTIP_STYLE = f"""
         padding: 6px;
         border-radius: 6px;
         font-family: "Rubik";
-        font-size: 15px;
+        font-size: 11pt;
     }}
 """

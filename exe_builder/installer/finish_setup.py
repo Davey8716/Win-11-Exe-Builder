@@ -87,7 +87,7 @@ class FinishSetupPage(QWidget):
         buttons = QHBoxLayout()
         self.save_button = QPushButton("Save setup")
         self.save_button.setAccessibleName("Save current installer setup")
-        self.save_button.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.save_button.setFont(QFont("Rubik", 12, QFont.Bold))
         self.save_button.setFixedSize(135, 28)
         self.save_button.clicked.connect(self.save_setup)
         self.build_button = QPushButton("Build Setup")
@@ -105,7 +105,7 @@ class FinishSetupPage(QWidget):
         saved_layout.setSpacing(16)
         self.saved_setups_label = QLabel("Saved setups")
         from exe_builder.ui.styles import button_base
-        self.saved_setups_label.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.saved_setups_label.setFont(QFont("Rubik", 12, QFont.Bold))
         self.saved_setups_label.setAlignment(Qt.AlignCenter)
         saved_layout.addWidget(self.saved_setups_label)
         self.save_button.setStyleSheet(button_base() + "QPushButton { padding: 0px 9px; }")

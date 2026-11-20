@@ -41,7 +41,7 @@ class WorkflowController:
         ):
             automatic = QCheckBox("Use output folder name")
             automatic.setChecked(True)
-            automatic.setFont(QFont("Rubik UI", 11, QFont.Weight.Bold))
+            automatic.setFont(QFont("Rubik", 11, QFont.Weight.Bold))
             automatic.setToolTip("Turn off to enter an application name independent of the output folder.")
             row = QHBoxLayout()
             row.addWidget(automatic)
@@ -54,7 +54,7 @@ class WorkflowController:
         self.console_combo.addItem("Windowed", "windowed")
         self.console_combo.addItem("Console", "console")
         self.console_combo.setStyleSheet(COMBO_BOX_STYLE)
-        self.console_combo.setFont(QFont("Rubik UI", 11, QFont.Weight.Bold))
+        self.console_combo.setFont(QFont("Rubik", 12, QFont.Weight.Bold))
         self.console_combo.setToolTip("Console keeps terminal input and output available; Windowed hides the console.")
         application_type_label = QLabel("Application type")
         application_type_label.setFont(self.console_combo.font())

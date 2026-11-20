@@ -30,7 +30,7 @@ def installer_stylesheet(*, use_runtime_font=True):
     disabled_check = asset_path("check_disabled.svg")
     up = asset_path("scroll_up_white.svg")
     down = asset_path("scroll_down_white.svg")
-    font = "font: bold 12pt 'Rubik UI', 'Segoe UI';" if use_runtime_font else ""
+    font = "font: bold 12pt 'Rubik', 'Segoe UI';" if use_runtime_font else ""
     return f"""
         QWidget {{ color: white; {font} }}
         QLabel, QCheckBox, QRadioButton {{ background: transparent; }}
@@ -101,7 +101,7 @@ def configure_installer_theme(app):
         palette.setColor(QPalette.ColorGroup.Disabled, role, QColor("#aaaaaa"))
     palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Button, QColor("#3c3c3c"))
     app.setPalette(palette)
-    family = "Rubik UI" if "Rubik UI" in QFontDatabase.families() else "Segoe UI"
+    family = "Rubik" if "Rubik" in QFontDatabase.families() else "Segoe UI"
     app.setFont(QFont(family, 12, QFont.Weight.Bold))
     app.setStyleSheet(installer_stylesheet())
 

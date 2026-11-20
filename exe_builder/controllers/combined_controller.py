@@ -78,7 +78,7 @@ def validate_combined(config, password, artifact, check):
 class CombinedController(QWidget):
     def __init__(self, app, workflow):
         super().__init__()
-        self.setFont(QFont("Rubik UI", 11))
+        self.setFont(QFont("Rubik", 11))
         self.app, self.workflow = app, workflow
         self.active = False
         self.phase = "idle"
@@ -135,18 +135,18 @@ class CombinedController(QWidget):
         layout.setContentsMargins(28, 16, 28, 16)
         title_layout = QHBoxLayout()
         title = QLabel("Build EXE + Installer")
-        title.setFont(QFont("Rubik UI", 18, QFont.Bold))
+        title.setFont(QFont("Rubik", 18, QFont.Bold))
         title_layout.addWidget(title)
         title_layout.addStretch()
         layout.addLayout(title_layout)
         source_row = QHBoxLayout()
         source_label = QLabel("EXE builder")
-        source_label.setFont(QFont("Rubik UI", 11, QFont.Bold))
+        source_label.setFont(QFont("Rubik", 11, QFont.Bold))
         source_row.addWidget(source_label)
         self.source = QComboBox()
         self.source.addItem("Python", "python")
         self.source.addItem("C# .NET", "dotnet")
-        self.source.setFont(QFont("Rubik UI", 12))
+        self.source.setFont(QFont("Rubik", 12))
         self.source.setStyleSheet(COMBO_BOX_STYLE)
         source_row.addWidget(self.source)
         source_row.addStretch()
@@ -156,7 +156,7 @@ class CombinedController(QWidget):
         self.configure_exe.clicked.connect(self.open_application)
         self.configure_installer.clicked.connect(self.open_installer)
         self.status = QLabel("Configure the EXE and installer to begin.")
-        self.status.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.status.setFont(QFont("Rubik", 12, QFont.Bold))
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.PlainText)
         layout.addWidget(self.status)
@@ -165,7 +165,7 @@ class CombinedController(QWidget):
         self.progress.setValue(0)
         layout.addWidget(self.progress)
         self.start = QPushButton("Build Both")
-        self.start.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.start.setFont(QFont("Rubik", 12, QFont.Bold))
         self.start.setFixedSize(*BUILD_ACTION_BUTTON_SIZE)
         self.start.setToolTip("Build the EXE, then build its installer.")
         self.start.clicked.connect(self.start_or_cancel)
@@ -179,7 +179,7 @@ class CombinedController(QWidget):
         self.folder_button = QPushButton("Open Folder")
         self.run_button = QPushButton("Run Setup")
         for button in (self.folder_button, self.run_button):
-            button.setFont(QFont("Rubik UI", 12, QFont.Bold))
+            button.setFont(QFont("Rubik", 12, QFont.Bold))
         self.folder_button.hide()
         self.run_button.hide()
         self.folder_button.clicked.connect(self.open_folder)
@@ -216,12 +216,12 @@ class CombinedController(QWidget):
         """)
         content = QVBoxLayout(frame)
         title = QLabel(heading)
-        title.setFont(QFont("Rubik UI", 14, QFont.Bold))
+        title.setFont(QFont("Rubik", 14, QFont.Bold))
         summary, status, button = QLabel(), QLabel(), QPushButton(action)
-        button.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        button.setFont(QFont("Rubik", 12, QFont.Bold))
         button.setFixedSize(*BUILD_ACTION_BUTTON_SIZE)
         for label in (summary, status):
-            label.setFont(QFont("Rubik UI", 11))
+            label.setFont(QFont("Rubik", 11))
             label.setWordWrap(True)
             label.setTextFormat(Qt.PlainText)
         for widget in (title, summary, status):

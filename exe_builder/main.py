@@ -133,7 +133,7 @@ PATH_ENTRY_ROW_SPACING = 3
 SELECTOR_SECTION_ROW_SPACING = 3
 SECTION_NAV_STYLE = (
     "QListWidget { background: #19232d; border: 0; padding: 4px 0; "
-    "color: white; font: bold 12pt 'Rubik UI'; } "
+    "color: white; font: bold 12pt 'Rubik'; } "
     "QListWidget::item { height: 38px; padding-left: 14px; border-left: 4px solid transparent; } "
     "QListWidget::item:selected { background: #263a4d; color: white; border-left-color: #4a6fa8; } "
     "QListWidget::item:hover:!selected { background: #24313e; } "
@@ -141,8 +141,8 @@ SECTION_NAV_STYLE = (
     f"QListWidget::item:selected:disabled {{ color: {qcolor_name(Colors.BUILD_DISABLED_TEXT)}; background: transparent; }}"
 )
 SAVED_SETUP_COMBO_BOX_STYLE = COMBO_BOX_STYLE + """
-    QComboBox { font: bold 12pt 'Rubik UI'; }
-    QComboBox QAbstractItemView { font: bold 12pt 'Rubik UI'; }
+    QComboBox { font: bold 12pt 'Rubik'; }
+    QComboBox QAbstractItemView { font: bold 12pt 'Rubik'; }
 """
 SAVED_SETUP_SAVE_BUTTON_STYLE = button_base() + f"""
     QPushButton:disabled, QPushButton:disabled:hover {{
@@ -293,7 +293,7 @@ class EXEBuilderApp(QWidget):
 
         self.title_label = QLabel("Win 11 → Python → EXE Builder")
         self.title_label.setObjectName("appTitleLabel")
-        self.title_label.setFont(QFont("Rubik UI", 18, QFont.Bold))
+        self.title_label.setFont(QFont("Rubik", 18, QFont.Bold))
         self.title_label.setFixedHeight(34)
         self.title_label.setAlignment(Qt.AlignCenter)
         self.title_label.setStyleSheet(APP_TITLE_LABEL_STYLE)
@@ -371,7 +371,7 @@ class EXEBuilderApp(QWidget):
             QDialogButtonBox.Close
         )
         self.build_options_close_btn.setFixedSize(120, 32)
-        self.build_options_close_btn.setFont(QFont("Rubik UI", 13, QFont.Bold))
+        self.build_options_close_btn.setFont(QFont("Rubik", 12, QFont.Bold))
         build_options_layout.addWidget(build_options_buttons)
 
         # -------------------------------
@@ -462,7 +462,7 @@ class EXEBuilderApp(QWidget):
 
         self.env_sync_title = QLabel("Environment Sync")
         self.env_sync_title.setFixedHeight(30)
-        self.env_sync_title.setFont(QFont("Rubik UI", 14, QFont.Bold))
+        self.env_sync_title.setFont(QFont("Rubik", 14, QFont.Bold))
 
         env_sync_title_layout.addStretch()
         env_sync_title_layout.addWidget(self.env_sync_title)
@@ -483,7 +483,7 @@ class EXEBuilderApp(QWidget):
         self.env_sync_log_input.setPlaceholderText("Environment sync ready.")
         self.env_sync_log_input.setText("Environment sync ready.")
         self.env_sync_content_font = QFont(
-            "Rubik UI", ENV_SYNC_CONTENT_FONT_SIZE, QFont.Bold
+            "Rubik", ENV_SYNC_CONTENT_FONT_SIZE, QFont.Bold
         )
         self.env_sync_log_input.setFont(self.env_sync_content_font)
         self.env_sync_log_input.setStyleSheet(ENV_SYNC_STATUS_LINE_STYLE)
@@ -499,7 +499,7 @@ class EXEBuilderApp(QWidget):
         self.env_sync_scan_btn.setFixedSize(145,35)
         self.env_sync_match_btn.setFixedSize(175,35)
         self.env_sync_help_btn.setFixedSize(35,35)
-        self.env_sync_help_btn.setFont(QFont("Rubik UI", 14, QFont.Bold))
+        self.env_sync_help_btn.setFont(QFont("Rubik", 14, QFont.Bold))
         self.env_sync_match_btn.setEnabled(False)
         self.env_sync_scan_btn.setStyleSheet(ENV_SYNC_BUTTON_STYLE)
         self.env_sync_match_btn.setStyleSheet(ENV_SYNC_BUTTON_STYLE)
@@ -616,7 +616,7 @@ class EXEBuilderApp(QWidget):
 
         self.apps_title = QLabel("Interpreter Select")
         self.apps_title.setFixedHeight(30)
-        self.apps_title.setFont(QFont("Rubik UI", 14, QFont.Bold))
+        self.apps_title.setFont(QFont("Rubik", 14, QFont.Bold))
 
         apps_title_layout.addStretch()
         apps_title_layout.addWidget(self.apps_title)
@@ -657,7 +657,7 @@ class EXEBuilderApp(QWidget):
     
         self.select_interpreter = QComboBox()
         self.select_interpreter.setFixedSize(*PATH_DROPDOWN_SIZE)
-        self.select_interpreter.setFont(QFont("Rubik UI", 12))
+        self.select_interpreter.setFont(QFont("Rubik", 12))
         interpreter_popup_view = QListView()
         interpreter_popup_view.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         interpreter_popup_view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -732,7 +732,7 @@ class EXEBuilderApp(QWidget):
 
         self.icons_title = QLabel("Icons Select")
         self.icons_title.setFixedHeight(30)
-        self.icons_title.setFont(QFont("Rubik UI", 14, QFont.Bold))
+        self.icons_title.setFont(QFont("Rubik", 14, QFont.Bold))
 
         icons_title_layout.addStretch()
         icons_title_layout.addWidget(self.icons_title)
@@ -762,7 +762,7 @@ class EXEBuilderApp(QWidget):
 
         self.select_recent_icons = QComboBox()
         self.select_recent_icons.setFixedSize(*PATH_DROPDOWN_SIZE)
-        self.select_recent_icons.setFont(QFont("Rubik UI", 12))
+        self.select_recent_icons.setFont(QFont("Rubik", 12))
         self.select_recent_icons.addItem("Select Recent Icon")
 
         model = self.select_recent_icons.model()
@@ -833,7 +833,7 @@ class EXEBuilderApp(QWidget):
 
         self.python_title = QLabel("File Select")
         self.python_title.setFixedHeight(30)
-        self.python_title.setFont(QFont("Rubik UI", 14, QFont.Bold))
+        self.python_title.setFont(QFont("Rubik", 14, QFont.Bold))
 
         python_title_layout.addStretch()
         python_title_layout.addWidget(self.python_title)
@@ -856,7 +856,7 @@ class EXEBuilderApp(QWidget):
       
         self.recent_folder_dropdown = QComboBox()
         self.recent_folder_dropdown.setFixedSize(*PATH_DROPDOWN_SIZE)
-        self.recent_folder_dropdown.setFont(QFont("Rubik UI", 12))
+        self.recent_folder_dropdown.setFont(QFont("Rubik", 12))
         self.recent_folder_dropdown.addItem("Select Recent File")
         
         model = self.recent_folder_dropdown.model()
@@ -926,7 +926,7 @@ class EXEBuilderApp(QWidget):
 
         self.output_title = QLabel("Output Select")
         self.output_title.setFixedHeight(30)
-        self.output_title.setFont(QFont("Rubik UI", 14, QFont.Bold))
+        self.output_title.setFont(QFont("Rubik", 14, QFont.Bold))
 
         output_title_layout.addStretch()
         output_title_layout.addWidget(self.output_title)
@@ -948,7 +948,7 @@ class EXEBuilderApp(QWidget):
 
         self.date_time_dropdown = QComboBox()
         self.date_time_dropdown.setFixedSize(245, 35)
-        self.date_time_dropdown.setFont(QFont("Rubik UI", 12))
+        self.date_time_dropdown.setFont(QFont("Rubik", 12))
 
         self.appened_py_version = QPushButton("Append Py Version")
         self.appened_py_version.setFixedSize(125,35)
@@ -1026,7 +1026,7 @@ class EXEBuilderApp(QWidget):
 
         self.build_title = QLabel("Build Section")
         self.build_title.setFixedHeight(30)
-        self.build_title.setFont(QFont("Rubik UI", 14, QFont.Bold))
+        self.build_title.setFont(QFont("Rubik", 14, QFont.Bold))
 
         build_title_layout.addStretch()
         build_title_layout.addWidget(self.build_title)
@@ -1052,7 +1052,7 @@ class EXEBuilderApp(QWidget):
         self.status_label.setFixedSize(420, 120)
         self.status_label.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.status_label.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.status_label.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.status_label.setFont(QFont("Rubik", 12, QFont.Bold))
         self.status_label.setAlignment(Qt.AlignCenter)
 
         # 🔑 center text
@@ -1068,12 +1068,12 @@ class EXEBuilderApp(QWidget):
         
 
         self.build_btn = QPushButton("Build EXE")
-        self.build_btn.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.build_btn.setFont(QFont("Rubik", 12, QFont.Bold))
         self.build_btn.setFixedSize(*BUILD_ACTION_BUTTON_SIZE)
         self.build_btn.clicked.connect(self.build_controller.build_exe)
 
         self.python_open_output_btn = QPushButton("Open Output Folder")
-        self.python_open_output_btn.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.python_open_output_btn.setFont(QFont("Rubik", 12, QFont.Bold))
         self.python_open_output_btn.setFixedSize(*BUILD_ACTION_BUTTON_SIZE)
         self.python_open_output_btn.clicked.connect(
             self.build_controller.open_python_output_folder
@@ -1201,7 +1201,7 @@ class EXEBuilderApp(QWidget):
             (self.script_path_input,"No python file has been selected.")
         ]
 
-        font = QFont("Rubik UI", 11)
+        font = QFont("Rubik", 11)
         font.setBold(True)
 
         for widget, text in inputs:
@@ -1227,26 +1227,26 @@ class EXEBuilderApp(QWidget):
         ]:
             cb.setFixedSize(225, 28)
             cb.setChecked(True)
-            cb.setFont(QFont("Rubik UI", 13, QFont.Bold))
+            cb.setFont(QFont("Rubik", 11, QFont.Bold))
 
         self.suppress_exit_dialogue.setChecked(False)
 
         self.open_output_dir_after_build.setFixedSize(240, 28)
         self.open_output_dir_after_build.setChecked(True)
-        self.open_output_dir_after_build.setFont(QFont("Rubik UI", 13, QFont.Bold))
+        self.open_output_dir_after_build.setFont(QFont("Rubik", 11, QFont.Bold))
 
         self.open_output_dir_after_build.setChecked(False)
         self.create_desktop_shortcut_after_build.setFixedSize(240, 28)
-        self.create_desktop_shortcut_after_build.setFont(QFont("Rubik UI", 13, QFont.Bold))
+        self.create_desktop_shortcut_after_build.setFont(QFont("Rubik", 11, QFont.Bold))
         self.create_desktop_shortcut_after_build.setChecked(False)
         self.pin_built_exe_after_build.setFixedSize(240, 28)
-        self.pin_built_exe_after_build.setFont(QFont("Rubik UI", 13, QFont.Bold))
+        self.pin_built_exe_after_build.setFont(QFont("Rubik", 11, QFont.Bold))
         self.pin_built_exe_after_build.setChecked(False)
         self.run_built_app_after_build.setFixedSize(240, 28)
-        self.run_built_app_after_build.setFont(QFont("Rubik UI", 13, QFont.Bold))
+        self.run_built_app_after_build.setFont(QFont("Rubik", 11, QFont.Bold))
         self.run_built_app_after_build.setChecked(False)
         self.open_app_data_btn.setFixedSize(225, 28)
-        self.open_app_data_btn.setFont(QFont("Rubik UI", 13, QFont.Bold))
+        self.open_app_data_btn.setFont(QFont("Rubik", 11, QFont.Bold))
 
         for widget in [
             self.folder_btn,
@@ -1318,7 +1318,7 @@ class EXEBuilderApp(QWidget):
         for btn in buttons:
             if btn not in (self.env_sync_scan_btn, self.env_sync_match_btn):
                 btn.setFixedSize(160, 35)
-            btn.setFont(QFont("Rubik UI", 11, QFont.Bold))
+            btn.setFont(QFont("Rubik", 11, QFont.Bold))
         
         self.recent_folder_dropdown.setFixedSize(*PATH_DROPDOWN_SIZE)
 
@@ -1490,7 +1490,7 @@ class EXEBuilderApp(QWidget):
         def progression_button(text, callback):
             button = QPushButton(text)
             button.setFixedSize(*PROGRESSION_BUTTON_SIZE)
-            button.setFont(QFont("Rubik UI", 12, QFont.Bold))
+            button.setFont(QFont("Rubik", 12, QFont.Bold))
             button.setStyleSheet(button_base())
             button.clicked.connect(callback)
             return button
@@ -1519,7 +1519,7 @@ class EXEBuilderApp(QWidget):
                 saved_setups_layout.setContentsMargins(0, 0, 0, 0)
                 saved_setups_layout.setSpacing(16)
                 self.saved_setups_label = QLabel("Saved setups")
-                self.saved_setups_label.setFont(QFont("Rubik UI", 12, QFont.Bold))
+                self.saved_setups_label.setFont(QFont("Rubik", 12, QFont.Bold))
                 self.saved_setups_label.setAlignment(Qt.AlignCenter)
                 self.saved_setups_label.setStyleSheet(
                     f"QLabel {{ color: {qcolor_name(Colors.TEXT_LIGHT)}; }}"
@@ -1638,7 +1638,7 @@ class EXEBuilderApp(QWidget):
         self.build_summary_title = QLabel("Build Summary")
         self.build_summary_title.setFixedHeight(30)
         self.build_summary_title.setFont(
-            QFont("Rubik UI", SUMMARY_TITLE_FONT_SIZE, QFont.Bold)
+            QFont("Rubik", SUMMARY_TITLE_FONT_SIZE, QFont.Bold)
         )
         self.build_summary_title.setAlignment(Qt.AlignVCenter)
         summary_title_layout.addStretch()
@@ -1665,9 +1665,9 @@ class EXEBuilderApp(QWidget):
         self.saved_build_setup_dropdown.setFixedSize(
             PYTHON_SAVED_SETUP_DROPDOWN_WIDTH, SAVED_SETUP_CONTROL_HEIGHT
         )
-        self.saved_build_setup_dropdown.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.saved_build_setup_dropdown.setFont(QFont("Rubik", 12, QFont.Bold))
         self.saved_build_setup_dropdown.setStyleSheet(SAVED_SETUP_COMBO_BOX_STYLE)
-        self.saved_build_setup_dropdown.view().setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.saved_build_setup_dropdown.view().setFont(QFont("Rubik", 12, QFont.Bold))
         self.saved_build_setup_dropdown.currentIndexChanged.connect(
             self._load_selected_build_setup
         )
@@ -1676,7 +1676,7 @@ class EXEBuilderApp(QWidget):
         )
         self.save_build_setup_btn = QPushButton("Save setup")
         self.save_build_setup_btn.setAccessibleName("Save current build setup")
-        self.save_build_setup_btn.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.save_build_setup_btn.setFont(QFont("Rubik", 12, QFont.Bold))
         self.save_build_setup_btn.setFixedSize(
             SAVED_SETUP_SAVE_BUTTON_WIDTH, SAVED_SETUP_CONTROL_HEIGHT
         )
@@ -1685,13 +1685,13 @@ class EXEBuilderApp(QWidget):
         self.delete_build_setup_btn = QToolButton()
         self.delete_build_setup_btn.setText("Delete")
         self.delete_build_setup_btn.setAccessibleName("Delete saved build setup")
-        self.delete_build_setup_btn.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.delete_build_setup_btn.setFont(QFont("Rubik", 12, QFont.Bold))
         self.delete_build_setup_btn.setFixedSize(
             SAVED_SETUP_DELETE_BUTTON_WIDTH, SAVED_SETUP_CONTROL_HEIGHT
         )
         self.delete_build_setup_btn.setStyleSheet(SAVED_SETUP_DELETE_MENU_STYLE)
         self.delete_build_setup_menu = QMenu(self.delete_build_setup_btn)
-        self.delete_build_setup_menu.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.delete_build_setup_menu.setFont(QFont("Rubik", 12, QFont.Bold))
         self.delete_selected_build_setup_action = self.delete_build_setup_menu.addAction(
             "Delete selected"
         )
@@ -1724,7 +1724,7 @@ class EXEBuilderApp(QWidget):
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(8)
             label = QLabel(label_text)
-            label.setFont(QFont("Rubik UI", SUMMARY_CONTENT_FONT_SIZE, QFont.Bold))
+            label.setFont(QFont("Rubik", SUMMARY_CONTENT_FONT_SIZE, QFont.Bold))
             metadata_label_width = label.fontMetrics().horizontalAdvance(
                 "Python version appended"
             ) + 4
@@ -1742,7 +1742,7 @@ class EXEBuilderApp(QWidget):
             )
             if isinstance(value, ClickablePathLabel):
                 value.pathActivated.connect(self.ui_handlers.open_summary_path_in_explorer)
-            value.setFont(QFont("Rubik UI", SUMMARY_CONTENT_FONT_SIZE, QFont.Bold))
+            value.setFont(QFont("Rubik", SUMMARY_CONTENT_FONT_SIZE, QFont.Bold))
             value.setFixedHeight(QFontMetrics(value.font()).lineSpacing() * 2 + 2)
             value.setWordWrap(True)
             value.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
@@ -1930,7 +1930,7 @@ class EXEBuilderApp(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(16)
         label = QLabel("Setups backup")
-        label.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        label.setFont(QFont("Rubik", 12, QFont.Bold))
         label.setAlignment(Qt.AlignCenter)
         label.setStyleSheet(f"QLabel {{ color: {qcolor_name(Colors.TEXT_LIGHT)}; }}")
         layout.addWidget(label)
@@ -1942,7 +1942,7 @@ class EXEBuilderApp(QWidget):
         import_btn = QPushButton("Import setups")
         for button in (export_btn, import_btn):
             button.setFixedSize(160, 28)
-            button.setFont(QFont("Rubik UI", 12, QFont.Bold))
+            button.setFont(QFont("Rubik", 12, QFont.Bold))
             button.setStyleSheet(button_base() + "QPushButton { padding: 2px 12px; }")
             controls.addWidget(button)
         controls.addStretch()
@@ -2128,7 +2128,7 @@ class EXEBuilderApp(QWidget):
         layout.setSpacing(16)
 
         self.dotnet_saved_setups_label = QLabel("Saved setups")
-        self.dotnet_saved_setups_label.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.dotnet_saved_setups_label.setFont(QFont("Rubik", 12, QFont.Bold))
         self.dotnet_saved_setups_label.setAlignment(Qt.AlignCenter)
         self.dotnet_saved_setups_label.setStyleSheet(
             f"QLabel {{ color: {qcolor_name(Colors.TEXT_LIGHT)}; }}"
@@ -2140,7 +2140,7 @@ class EXEBuilderApp(QWidget):
         controls.setSpacing(SAVED_SETUP_CONTROL_SPACING)
         self.dotnet_save_build_setup_btn = QPushButton("Save setup")
         self.dotnet_save_build_setup_btn.setAccessibleName("Save current C# build setup")
-        self.dotnet_save_build_setup_btn.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.dotnet_save_build_setup_btn.setFont(QFont("Rubik", 12, QFont.Bold))
         self.dotnet_save_build_setup_btn.setFixedSize(
             SAVED_SETUP_SAVE_BUTTON_WIDTH, SAVED_SETUP_CONTROL_HEIGHT
         )
@@ -2153,10 +2153,10 @@ class EXEBuilderApp(QWidget):
         self.saved_dotnet_build_setup_dropdown.setFixedSize(
             SAVED_SETUP_DROPDOWN_WIDTH, SAVED_SETUP_CONTROL_HEIGHT
         )
-        self.saved_dotnet_build_setup_dropdown.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.saved_dotnet_build_setup_dropdown.setFont(QFont("Rubik", 12, QFont.Bold))
         self.saved_dotnet_build_setup_dropdown.setStyleSheet(SAVED_SETUP_COMBO_BOX_STYLE)
         self.saved_dotnet_build_setup_dropdown.view().setFont(
-            QFont("Rubik UI", 12, QFont.Bold)
+            QFont("Rubik", 12, QFont.Bold)
         )
         self.saved_dotnet_build_setup_dropdown.currentIndexChanged.connect(
             self._load_selected_dotnet_build_setup
@@ -2165,13 +2165,13 @@ class EXEBuilderApp(QWidget):
         self.dotnet_delete_build_setup_btn = QToolButton()
         self.dotnet_delete_build_setup_btn.setText("Delete")
         self.dotnet_delete_build_setup_btn.setAccessibleName("Delete saved C# build setup")
-        self.dotnet_delete_build_setup_btn.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.dotnet_delete_build_setup_btn.setFont(QFont("Rubik", 12, QFont.Bold))
         self.dotnet_delete_build_setup_btn.setFixedSize(
             SAVED_SETUP_DELETE_BUTTON_WIDTH, SAVED_SETUP_CONTROL_HEIGHT
         )
         self.dotnet_delete_build_setup_btn.setStyleSheet(SAVED_SETUP_DELETE_MENU_STYLE)
         self.dotnet_delete_build_setup_menu = QMenu(self.dotnet_delete_build_setup_btn)
-        self.dotnet_delete_build_setup_menu.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.dotnet_delete_build_setup_menu.setFont(QFont("Rubik", 12, QFont.Bold))
         self.dotnet_delete_selected_build_setup_action = (
             self.dotnet_delete_build_setup_menu.addAction("Delete selected")
         )
@@ -2207,7 +2207,7 @@ class EXEBuilderApp(QWidget):
         self.dotnet_build_summary_title = QLabel("Build Summary")
         self.dotnet_build_summary_title.setFixedHeight(30)
         self.dotnet_build_summary_title.setFont(
-            QFont("Rubik UI", SUMMARY_TITLE_FONT_SIZE, QFont.Bold)
+            QFont("Rubik", SUMMARY_TITLE_FONT_SIZE, QFont.Bold)
         )
         self.dotnet_build_summary_title.setAlignment(Qt.AlignVCenter)
         title_layout.addStretch()
@@ -2242,7 +2242,7 @@ class EXEBuilderApp(QWidget):
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(8)
             label = QLabel(label_text)
-            label.setFont(QFont("Rubik UI", SUMMARY_CONTENT_FONT_SIZE, QFont.Bold))
+            label.setFont(QFont("Rubik", SUMMARY_CONTENT_FONT_SIZE, QFont.Bold))
             label.setFixedWidth(
                 max(
                     SUMMARY_LABEL_WIDTH,
@@ -2256,7 +2256,7 @@ class EXEBuilderApp(QWidget):
             )
             if isinstance(value, ClickablePathLabel):
                 value.pathActivated.connect(self.ui_handlers.open_summary_path_in_explorer)
-            value.setFont(QFont("Rubik UI", SUMMARY_CONTENT_FONT_SIZE, QFont.Bold))
+            value.setFont(QFont("Rubik", SUMMARY_CONTENT_FONT_SIZE, QFont.Bold))
             value.setFixedHeight(QFontMetrics(value.font()).lineSpacing() * 2 + 2)
             value.setWordWrap(True)
             value.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
@@ -2769,7 +2769,7 @@ class EXEBuilderApp(QWidget):
         title_layout.setContentsMargins(3, 3, 3, 3)
         title = QLabel("Selection Summary")
         title.setFixedHeight(30)
-        title.setFont(QFont("Rubik UI", SUMMARY_TITLE_FONT_SIZE, QFont.Bold))
+        title.setFont(QFont("Rubik", SUMMARY_TITLE_FONT_SIZE, QFont.Bold))
         title_layout.addStretch()
         title_layout.addWidget(title)
         title_layout.addStretch()
@@ -2792,7 +2792,7 @@ class EXEBuilderApp(QWidget):
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(8)
             label = QLabel(captions[key])
-            label.setFont(QFont("Rubik UI", SUMMARY_CONTENT_FONT_SIZE, QFont.Bold))
+            label.setFont(QFont("Rubik", SUMMARY_CONTENT_FONT_SIZE, QFont.Bold))
             label.setFixedWidth(
                 max(
                     label_width,
@@ -2801,7 +2801,7 @@ class EXEBuilderApp(QWidget):
             )
             value = ClickablePathLabel()
             value.pathActivated.connect(self.ui_handlers.open_summary_path_in_explorer)
-            value.setFont(QFont("Rubik UI", SUMMARY_CONTENT_FONT_SIZE, QFont.Bold))
+            value.setFont(QFont("Rubik", SUMMARY_CONTENT_FONT_SIZE, QFont.Bold))
             value.setFixedHeight(QFontMetrics(value.font()).lineSpacing() * 2 + 2)
             value.setWordWrap(True)
             value.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
@@ -3180,7 +3180,7 @@ class EXEBuilderApp(QWidget):
         dotnet_layout.setContentsMargins(0, 0, 0, 0)
         dotnet_layout.setSpacing(0)
         self.dotnet_mode_title = QLabel("Win 11 →  C# .NET → EXE Publish")
-        self.dotnet_mode_title.setFont(QFont("Rubik UI", 18, QFont.Bold))
+        self.dotnet_mode_title.setFont(QFont("Rubik", 18, QFont.Bold))
         self.dotnet_mode_title.setFixedHeight(34)
         self.dotnet_mode_title.setAlignment(Qt.AlignCenter)
         self.dotnet_mode_title.setStyleSheet(
@@ -3281,7 +3281,7 @@ class EXEBuilderApp(QWidget):
         dotnet_build_title_layout.setSpacing(3)
         self.dotnet_build_title = QLabel("Build Section")
         self.dotnet_build_title.setFixedHeight(30)
-        self.dotnet_build_title.setFont(QFont("Rubik UI", 14, QFont.Bold))
+        self.dotnet_build_title.setFont(QFont("Rubik", 14, QFont.Bold))
         self.dotnet_build_title.setAlignment(Qt.AlignVCenter)
         dotnet_build_title_layout.addStretch()
         dotnet_build_title_layout.addWidget(self.dotnet_build_title)
@@ -3306,7 +3306,7 @@ class EXEBuilderApp(QWidget):
             heading_layout.setContentsMargins(3, 3, 3, 3)
             label = QLabel(title)
             label.setFixedHeight(30)
-            label.setFont(QFont("Rubik UI", 14, QFont.Bold))
+            label.setFont(QFont("Rubik", 14, QFont.Bold))
             heading_layout.addStretch()
             heading_layout.addWidget(label)
             heading_layout.addStretch()
@@ -3337,7 +3337,7 @@ class EXEBuilderApp(QWidget):
                 converter_row = QHBoxLayout()
                 self.dotnet_ico_convert_btn = QPushButton("Open ICO Convert")
                 self.dotnet_ico_convert_btn.setFixedSize(160, 35)
-                self.dotnet_ico_convert_btn.setFont(QFont("Rubik UI", 11, QFont.Bold))
+                self.dotnet_ico_convert_btn.setFont(QFont("Rubik", 11, QFont.Bold))
                 self.dotnet_ico_convert_btn.setStyleSheet(button_base())
                 self.dotnet_ico_convert_btn.clicked.connect(self.ui_handlers.open_icon_sites)
                 converter_row.addWidget(self.dotnet_ico_convert_btn)
@@ -3348,11 +3348,11 @@ class EXEBuilderApp(QWidget):
             row.setSpacing(SELECTOR_ROW_SPACING)
             select = QPushButton(select_text)
             select.setFixedSize(160, 35)
-            select.setFont(QFont("Rubik UI", 11, QFont.Bold))
+            select.setFont(QFont("Rubik", 11, QFont.Bold))
             select.setStyleSheet(button_base())
             recent = QComboBox()
             recent.setFixedSize(*PATH_DROPDOWN_SIZE)
-            recent.setFont(QFont("Rubik UI", 12))
+            recent.setFont(QFont("Rubik", 12))
             recent.setEditable(True)
             recent.lineEdit().setReadOnly(True)
             recent.setStyleSheet(COMBO_BOX_STYLE)
@@ -3395,12 +3395,12 @@ class EXEBuilderApp(QWidget):
         output_select_row.setSpacing(SELECTOR_ROW_SPACING)
         self.dotnet_output_select_btn = QPushButton("Output Folder")
         self.dotnet_output_select_btn.setFixedSize(160, 35)
-        self.dotnet_output_select_btn.setFont(QFont("Rubik UI", 11, QFont.Bold))
+        self.dotnet_output_select_btn.setFont(QFont("Rubik", 11, QFont.Bold))
         self.dotnet_output_select_btn.setStyleSheet(button_base())
         self.dotnet_output_select_btn.clicked.connect(self._select_dotnet_output)
         output_select_row.addWidget(self.dotnet_output_select_btn)
         self.dotnet_date_time_dropdown = QComboBox()
-        self.dotnet_date_time_dropdown.setFont(QFont("Rubik UI", 12))
+        self.dotnet_date_time_dropdown.setFont(QFont("Rubik", 12))
         self.dotnet_date_time_dropdown.setFixedHeight(35)
         self._populate_datetime_dropdown(self.dotnet_date_time_dropdown)
         self.dotnet_date_time_dropdown.setCurrentIndex(
@@ -3429,7 +3429,7 @@ class EXEBuilderApp(QWidget):
         self.dotnet_name_input = QLineEdit()
         self.dotnet_name_input.setPlaceholderText("Exe has not been named.")
         self.dotnet_name_input.setFixedHeight(30)
-        self.dotnet_name_input.setFont(QFont("Rubik UI", 11, QFont.Bold))
+        self.dotnet_name_input.setFont(QFont("Rubik", 11, QFont.Bold))
         self.dotnet_name_reset_btn = utility_button(REFRESH_BUTTON_ICON, REFRESH_BUTTON_ICON_SIZE, REFRESH_BUTTON_TEXT)
         self.dotnet_name_reset_btn.clicked.connect(self.dotnet_publish_controller.reset_name_from_project)
         name_entry.addWidget(self.dotnet_name_input)
@@ -3453,7 +3453,7 @@ class EXEBuilderApp(QWidget):
 
         runtime_row = QHBoxLayout()
         self.dotnet_runtime_label = QLabel("Target runtime")
-        self.dotnet_runtime_label.setFont(QFont("Rubik UI", 11, QFont.Bold))
+        self.dotnet_runtime_label.setFont(QFont("Rubik", 11, QFont.Bold))
         self.dotnet_runtime_label.setStyleSheet("color: white;")
         self.dotnet_runtime_label.setMinimumWidth(
             self.dotnet_runtime_label.sizeHint().width()
@@ -3478,7 +3478,7 @@ class EXEBuilderApp(QWidget):
             self.dotnet_single_file,
             self.dotnet_trim,
         ):
-            checkbox.setFont(QFont("Rubik UI", 11, QFont.Bold))
+            checkbox.setFont(QFont("Rubik", 11, QFont.Bold))
             checkbox.setMinimumWidth(checkbox.sizeHint().width())
         self.dotnet_self_contained.setChecked(True)
         publish_options_row.addStretch()
@@ -3501,7 +3501,7 @@ class EXEBuilderApp(QWidget):
         self.dotnet_status_label.setFixedSize(420, 75)
         self.dotnet_status_label.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.dotnet_status_label.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.dotnet_status_label.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.dotnet_status_label.setFont(QFont("Rubik", 12, QFont.Bold))
         self.dotnet_status_label.setAlignment(Qt.AlignCenter)
 
         dotnet_status_cursor = self.dotnet_status_label.textCursor()
@@ -3519,7 +3519,7 @@ class EXEBuilderApp(QWidget):
         self.dotnet_open_output_btn = QPushButton("Open Output Folder")
         for button in (self.dotnet_publish_btn, self.dotnet_open_output_btn):
             button.setFixedSize(*BUILD_ACTION_BUTTON_SIZE)
-            button.setFont(QFont("Rubik UI", 12, QFont.Bold))
+            button.setFont(QFont("Rubik", 12, QFont.Bold))
             button.setStyleSheet(button_base())
             actions.addWidget(button)
         actions.addStretch()
@@ -3619,7 +3619,7 @@ class EXEBuilderApp(QWidget):
         def progression_button(text, callback):
             button = QPushButton(text)
             button.setFixedSize(*PROGRESSION_BUTTON_SIZE)
-            button.setFont(QFont("Rubik UI", 12, QFont.Bold))
+            button.setFont(QFont("Rubik", 12, QFont.Bold))
             button.setStyleSheet(button_base())
             button.clicked.connect(callback)
             return button
@@ -4259,7 +4259,7 @@ class EXEBuilderApp(QWidget):
 
 def main():
     # ✅ FORCE valid default font (kills -1 propagation)
-    font = QFont("Rubik UI")
+    font = QFont("Rubik")
     font.setPointSize(10)
     QApplication.setFont(font)
 

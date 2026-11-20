@@ -14,7 +14,7 @@ def test_dotnet_path_fields_use_the_python_path_font():
 
     for field in fields.values():
         font = field.font()
-        assert font.family() == "Rubik UI"
+        assert font.family() == "Rubik"
         assert font.pointSize() == 11
         assert font.bold()
         assert field.height() >= field.fontMetrics().lineSpacing() * 2

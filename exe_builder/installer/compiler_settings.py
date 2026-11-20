@@ -42,9 +42,9 @@ class CompilerSettingsPage(QWidget):
         self.python_check = QPushButton("Check dependencies")
         self.python_copy = QPushButton("Copy install command")
         for button in (self.python_browse, self.python_check, self.python_copy):
-            button.setFont(QFont("Rubik UI", 10))
-            button.setFixedWidth(165)
-            button.setStyleSheet("QPushButton { font: bold 10pt 'Rubik UI', 'Segoe UI'; padding: 4px; }")
+            button.setFont(QFont("Rubik", 11, QFont.Bold))
+            button.setMinimumWidth(180)
+            button.setStyleSheet("QPushButton { font: bold 11pt 'Rubik', 'Segoe UI'; padding: 4px; }")
             python_actions.addWidget(button)
         python_actions.addStretch()
         layout.addLayout(python_actions)
