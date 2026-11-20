@@ -74,10 +74,7 @@ class WorkflowController:
             button.setFont(build_mode_button_font())
             button.setMinimumHeight(30)
             button.clicked.connect(lambda: app.set_build_mode("combined"))
-            # Keep the Python setup selector directly above its section list.
-            sidebar.layout().insertWidget(
-                1 if sidebar is app.python_navigation_sidebar else 2, button
-            )
+            sidebar.layout().insertWidget(2, button)
             self.combined_buttons.append(button)
         self.timer = QTimer(app)
         self.timer.setInterval(250)

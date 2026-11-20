@@ -118,6 +118,7 @@ class CombinedController(QWidget):
         sidebar.setStyleSheet("background: #19232d;")
         nav = QVBoxLayout(sidebar)
         nav.setContentsMargins(10, 8, 10, 8)
+        nav.setSpacing(4)
         for label, mode in (("Python", "python"), ("C# .NET", "dotnet"),
                             ("Installer Builder", "installer"), ("Build EXE + Installer", "combined")):
             button = QPushButton(label)
