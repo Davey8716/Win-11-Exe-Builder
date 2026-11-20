@@ -1,5 +1,5 @@
 """The builder's validated input and portable installer manifest."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PureWindowsPath
 import uuid
 import sys
@@ -48,6 +48,9 @@ class SetupConfig:
     password: str = field(default="", repr=False)
     encrypt: bool = False
     application_from_combined: bool = False
+    name_from_executable: bool = False
+    folder_from_name: bool = False
+    shortcuts_from_name: bool = False
     build_python: str = field(default_factory=lambda: "" if getattr(sys, "frozen", False) else sys.executable)
 
     @property
@@ -64,6 +67,15 @@ class SetupConfig:
     @property
     def app_id(self):
         return str(uuid.uuid5(uuid.NAMESPACE_URL, self.publisher.strip().casefold() + "/" + self.name.strip().casefold()))
+
+    def with_executable_name(self, name):
+        """Resolve automatic display and folder names for a combined build output."""
+        if not self.name_from_executable:
+            return self
+        return replace(self, name=name,
+                       folder=name if self.folder_from_name else self.folder,
+                       shortcuts={**self.shortcuts, "folder": name if self.shortcuts_from_name
+                                  else self.shortcuts.get("folder", "")})
 
     def validate(self, *, collect=True, check_cancelled=None):
         if not self.name.strip() or not self.version.strip():
@@ -170,6 +182,9 @@ class SetupConfig:
                    publisher=i.publisher_input.text().strip(), website=i.website_input.text().strip(),
                    executable=w.files_page.executable_input.text().strip(), files=w.files_page.selected_entries(),
                    application_from_combined=w.files_page.use_combined_build.isChecked(),
+                   name_from_executable=i.sync_exe_name.isChecked(),
+                   folder_from_name=not f.folder_edited,
+                   shortcuts_from_name=not s.folder_edited,
                    location=f.location_input.currentIndex(), custom_location=f.custom_input.text().strip(),
                    folder=f.folder_input.text().strip(), allow_folder_change=f.allow_change.isChecked(),
                    shortcuts=dict(no_folder=s.no_start_menu_folder.isChecked(), folder=s.folder_input.text().strip(),

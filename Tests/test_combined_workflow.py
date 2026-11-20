@@ -126,6 +126,36 @@ def test_build_both_compiles_application_then_every_installer(window, tmp_path, 
     assert window.installer_panel.files_page.use_combined_build.isChecked()
 
 
+@pytest.mark.parametrize("custom_folders", [False, True])
+def test_build_both_resolves_pending_application_and_folder_names(window, tmp_path, monkeypatch, custom_folders):
+    combined, events = configure(window, tmp_path, monkeypatch, batch=True)
+    panel = window.installer_panel
+    panel.info_page.sync_exe_name.setChecked(True)
+    panel.compiler_page.sync_exe_name.setChecked(True)
+    panel.shortcuts_page.no_start_menu_folder.setChecked(False)
+    if custom_folders:
+        for page in (panel.folder_page, panel.shortcuts_page):
+            page.folder_input.setText("Custom Folder")
+            page.mark_folder_edited("Custom Folder")
+    assert not panel.info_page.name_input.text()
+    combined.refresh()
+    wait_for(lambda: combined.start.isEnabled())
+    combined.start_or_cancel()
+    wait_for(lambda: not combined.active)
+    assert combined.status.text().startswith("Complete"), combined.status.text()
+    configs = [config for kind, config in events if kind == "installer"]
+    assert len(configs) == 2
+    assert panel.info_page.name_input.text() == Path(configs[-1].executable).stem
+    assert not panel.info_page.name_input.placeholderText()
+    for config in configs:
+        name = Path(config.executable).stem
+        assert config.name == name
+        assert config.folder == ("Custom Folder" if custom_folders else name)
+        assert config.shortcuts["folder"] == ("Custom Folder" if custom_folders else name)
+        assert config.filename == name + "_Setup"
+        assert config.manifest()["name"] == name
+
+
 def test_missing_configuration_disables_build_both(window):
     window.set_build_mode("combined")
     page = window.workflow_controller.combined

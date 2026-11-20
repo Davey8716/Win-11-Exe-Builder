@@ -284,7 +284,7 @@ class CombinedController(QWidget):
             target = Path(values["output"]) / name
             base = name + "_Setup" if sync[1] else config.filename
             filename = base if len(sequence) == 1 or sync[1] else base + "_" + name
-            plans.append((name, str(target), replace(config, filename=filename)))
+            plans.append((name, str(target), replace(config.with_executable_name(name), filename=filename)))
         return plans
 
     def refresh(self):
@@ -321,7 +321,7 @@ class CombinedController(QWidget):
                     plans = self.plan_outputs(context, datetime.now())
                     self.application_summary.setToolTip("\n".join(p[1] for p in plans))
                     self.installer_summary.setToolTip("\n".join(str(p[2].output) for p in plans))
-                    check_config = CombinedCheck(**vars(config), application_mode=self.mode,
+                    check_config = CombinedCheck(**vars(plans[0][2]), application_mode=self.mode,
                         application_python=values.get("interpreter", ""), application_project=source,
                         application_outputs=tuple(p[1] for p in plans), installer_outputs=tuple(str(p[2].output) for p in plans))
                     self.pending_check = True
@@ -453,6 +453,8 @@ class CombinedController(QWidget):
                 raise ValueError("The completed application no longer exists.")
             files = [("folder" if p.is_dir() else "file", str(p))
                      for p in sorted(Path(artifact.directory).iterdir()) if p != Path(artifact.executable)]
+            template = template.with_executable_name(Path(artifact.executable).stem)
+            self.app.installer_panel.info_page.set_built_executable(artifact.executable)
             config = replace(template, executable=artifact.executable, files=files,
                 application_from_combined=False, icon=artifact.icon,
                 name=Path(artifact.executable).stem if self.snapshot[4][0] else template.name)

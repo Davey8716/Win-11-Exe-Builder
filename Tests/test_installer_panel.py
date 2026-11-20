@@ -184,6 +184,56 @@ def populate(panel, tmp_path):
     return exe
 
 
+def test_pending_application_name_allows_navigation_and_resolves(panel, tmp_path):
+    panel.info_page.sync_exe_name.setChecked(True)
+    assert "Application Files" in panel.info_page.name_input.placeholderText()
+    assert panel.info_page.name_input.text() == ""
+    assert capture_settings(panel)["info_page.name_input"] == ""
+    panel.refresh()
+    wait_validation(panel)
+    assert panel.section_errors()[1]  # Version remains required.
+    panel.info_page.version_input.setText("1.0")
+    panel.refresh()
+    wait_validation(panel)
+    assert not panel.section_errors()[1]
+    assert not panel.section_errors()[2]
+    panel.advance(1)
+    wait_validation(panel)
+    assert panel.pages.currentIndex() == 2
+    panel.advance(2)
+    wait_validation(panel)
+    assert panel.pages.currentIndex() == 3
+    assert panel.build_error()  # An unresolved name cannot be packaged.
+    exe = tmp_path / "Fresh.exe"
+    exe.write_bytes(b"MZ")
+    panel.files_page.executable_input.setText(str(exe))
+    assert panel.info_page.name_input.text() == "Fresh"
+    assert panel.folder_page.folder_input.text() == "Fresh"
+    assert panel.shortcuts_page.folder_input.text() == "Fresh"
+    assert not panel.info_page.name_input.placeholderText()
+    panel.files_page.executable_input.clear()
+    panel.info_page.sync_exe_name.setChecked(False)
+    assert not panel.info_page.name_input.isReadOnly()
+    assert not panel.info_page.name_input.placeholderText()
+
+
+def test_pending_combined_name_hint_and_custom_folder_validation(panel):
+    panel.info_page.sync_exe_name.setChecked(True)
+    panel.info_page.version_input.setText("1.0")
+    panel.files_page.use_combined_build.setChecked(True)
+    assert "Build Both" in panel.info_page.name_input.placeholderText()
+    panel.shortcuts_page.no_start_menu_folder.setChecked(False)
+    panel.refresh()
+    wait_validation(panel)
+    assert not any(panel.section_errors()[1:5])
+    panel.folder_page.folder_edited = True
+    panel.shortcuts_page.folder_edited = True
+    panel.refresh()
+    wait_validation(panel)
+    assert panel.section_errors()[2]
+    assert panel.section_errors()[4]
+
+
 def test_application_name_sync_tracks_exe_and_preserves_custom_folders(panel):
     info = panel.info_page
     assert not info.sync_exe_name.isChecked()

@@ -33,6 +33,7 @@ class ApplicationInfoPage(QWidget):
         self.sync_hint.hide()
         layout.addWidget(self.sync_hint)
         self._executable = ""
+        self._combined_source = False
         self.sync_exe_name.toggled.connect(self.update_name_sync)
         self.version_input = self.add_field(layout, "Application version (required)")
         self.publisher_input = self.add_field(layout, "Publisher (optional)")
@@ -43,12 +44,27 @@ class ApplicationInfoPage(QWidget):
         self._executable = executable.strip()
         self.update_name_sync()
 
+    def set_combined_source(self, combined):
+        self._combined_source = combined
+        self.update_name_sync()
+
+    def set_built_executable(self, executable):
+        if self._combined_source and self.sync_exe_name.isChecked():
+            self.name_input.setText(PureWindowsPath(executable).stem)
+            self.name_input.setPlaceholderText("")
+            self.sync_hint.hide()
+
     def update_name_sync(self):
         synced = self.sync_exe_name.isChecked()
         self.name_input.setReadOnly(synced)
         path = PureWindowsPath(self._executable)
-        has_exe = bool(self._executable) and path.suffix.lower() == ".exe"
+        has_exe = not self._combined_source and bool(self._executable) and path.suffix.lower() == ".exe"
         self.sync_hint.setVisible(synced and not has_exe)
+        message = "Filled automatically when you select an EXE on Application Files."
+        if self._combined_source:
+            message = "Filled automatically when Build Both creates the application EXE."
+        self.name_input.setPlaceholderText(message if synced and not has_exe else "")
+        self.sync_hint.setText(message)
         if synced:
             self.name_input.setText(path.stem if has_exe else "")
 

@@ -114,6 +114,7 @@ def restore_settings(window, settings):
         window.compiler_page.remove_password_requirement.setChecked(False)
     finally:
         del blockers
+    window.info_page.set_combined_source(window.files_page.use_combined_build.isChecked())
     window.info_page.set_executable(window.files_page.executable_input.text())
     window.files_page.update_source()
     window.compiler_page.set_executable(window.files_page.executable_input.text())

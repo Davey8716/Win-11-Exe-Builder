@@ -46,9 +46,10 @@ class ValidationResult:
 def validate_snapshot(config, needs_password, artifact, check_cancelled):
     started = time.perf_counter()
     errors = [""] * 9
-    if not config.name or not config.version:
+    pending_name = config.name_from_executable and not config.name
+    if (not config.name and not pending_name) or not config.version:
         errors[1] = "Enter the application name and version."
-    if not windows_name(config.folder):
+    if not windows_name(config.folder) and not (pending_name and config.folder_from_name):
         errors[2] = "Enter a valid application folder name."
     elif config.location == 2 and not PureWindowsPath(config.custom_location).is_absolute():
         errors[2] = "Enter an absolute custom installation location."
@@ -61,7 +62,7 @@ def validate_snapshot(config, needs_password, artifact, check_cancelled):
     except (ValueError, OSError) as error:
         errors[3] = str(error)
     if not config.shortcuts["no_folder"]:
-        if not windows_name(config.shortcuts["folder"]):
+        if not windows_name(config.shortcuts["folder"]) and not (pending_name and config.shortcuts_from_name):
             errors[4] = "Enter a valid Start Menu folder name."
         elif config.shortcuts["website"] and not config.website.lower().startswith(("http://", "https://")):
             errors[4] = "Enter an http:// or https:// application website for the shortcut."
