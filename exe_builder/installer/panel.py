@@ -136,11 +136,14 @@ class InstallerPanel(QWidget):
         self.delete_setup_button.setAccessibleName("Delete saved installer configurations")
         self.delete_setup_button.setFont(QFont("Rubik", 12, QFont.Bold))
         self.delete_setup_button.setFixedSize(110, 28)
-        self.delete_setup_button.setStyleSheet(button_base() + "QPushButton { padding: 0px 9px; }")
+        self.delete_setup_button.setStyleSheet(
+            button_base() + "QPushButton { font: bold 12pt 'Rubik'; padding: 0px 9px; }")
         self.delete_setup_button.setEnabled(False)
         self.delete_setup_menu = QMenu(self.delete_setup_button)
+        self.delete_setup_menu.setFont(QFont("Rubik", 12, QFont.Bold))
         self.delete_setup_menu.setStyleSheet(
-            "QMenu { background: #3a4860; color: white; border: 1px solid black; }"
+            "QMenu { background: #3a4860; color: white; border: 1px solid black; "
+            "font: bold 12pt 'Rubik'; }"
             "QMenu::item { padding: 6px 12px; }"
             "QMenu::item:selected { background: #4a6fa8; }"
             "QMenu::item:disabled { color: #aaaaaa; }")
