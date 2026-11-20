@@ -23,6 +23,7 @@ from .validation import PENDING, ValidationCoordinator
 from .setup_presets import PresetStore, capture_settings, restore_settings
 from exe_builder.ui.styles import (
     Colors, qcolor_name, build_mode_button_font, vertical_scrollbar_style,
+    COMBO_BOX_STYLE, button_base,
 )
 
 
@@ -105,28 +106,46 @@ class InstallerPanel(QWidget):
         self.pages = QStackedWidget()
         outer.addWidget(self.pages, 1)
 
+        # Preserve section numbers used by validation and the combined workflow.
+        # The former Saved Setups wizard page is no longer exposed in navigation.
         saved = QWidget()
-        layout = QVBoxLayout(saved)
-        heading = QLabel("Saved Setups")
-        layout.addWidget(heading)
-        intro = QLabel("Select a saved setup or start a new setup.")
-        intro.setWordWrap(True)
-        layout.addWidget(intro)
+        QVBoxLayout(saved)
         self.preset_dropdown = QComboBox()
+        self.preset_dropdown.setAccessibleName("Installer saved setups")
+        self.preset_dropdown.setFixedHeight(28)
+        self.preset_dropdown.setMinimumWidth(0)
+        self.preset_dropdown.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.preset_dropdown.setFont(QFont("Rubik UI", 12, QFont.Bold))
-        self.preset_dropdown.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        layout.addWidget(self.preset_dropdown)
-        self.delete_setup_button = QPushButton("Delete Setup")
-        self.delete_setup_button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self.delete_setup_button.setStyleSheet("QPushButton { padding: 3px 9px; }")
+        self.preset_dropdown.setStyleSheet(COMBO_BOX_STYLE + """
+            QComboBox { font: bold 12pt 'Rubik UI'; padding: 0px 3px; }
+            QComboBox QAbstractItemView { font: bold 12pt 'Rubik UI'; }
+        """)
+        self.preset_dropdown.view().setMinimumWidth(320)
+        side.insertWidget(side.indexOf(self.nav), self.preset_dropdown)
+        self.build_preset_dropdown = QComboBox()
+        self.build_preset_dropdown.setAccessibleName("Installer saved setups on Build page")
+        self.build_preset_dropdown.setModel(self.preset_dropdown.model())
+        self.build_preset_dropdown.setFont(self.preset_dropdown.font())
+        self.build_preset_dropdown.setStyleSheet(self.preset_dropdown.styleSheet())
+        self.build_preset_dropdown.setMinimumWidth(0)
+        self.build_preset_dropdown.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.build_preset_dropdown.setFixedHeight(28)
+        self.build_preset_dropdown.view().setMinimumWidth(320)
+        self.delete_setup_button = QPushButton("Delete")
+        self.delete_setup_button.setAccessibleName("Delete selected installer setup")
+        self.delete_setup_button.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.delete_setup_button.setFixedSize(110, 28)
+        self.delete_setup_button.setStyleSheet(button_base() + "QPushButton { padding: 0px 9px; }")
         self.delete_setup_button.setEnabled(False)
         self.delete_setup_button.clicked.connect(self.delete_selected_setup)
-        self.preset_dropdown.currentIndexChanged.connect(self.update_delete_setup_action)
-        layout.addWidget(self.delete_setup_button, alignment=Qt.AlignLeft)
+        for dropdown in (self.preset_dropdown, self.build_preset_dropdown):
+            dropdown.currentIndexChanged.connect(
+                lambda index, source=dropdown: self.sync_preset_selection(source, index))
+            dropdown.activated.connect(self.activate_preset)
         self.preset_warning = QLabel()
+        side.insertWidget(side.indexOf(self.nav), self.preset_warning)
         self.preset_warning.setWordWrap(True)
-        layout.addWidget(self.preset_warning)
-        layout.addStretch()
+        self.preset_warning.setTextFormat(Qt.PlainText)
         self.info_page = ApplicationInfoPage()
         self.folder_page = ApplicationFolderPage()
         self.files_page = ApplicationFilesPage()
@@ -208,6 +227,7 @@ class InstallerPanel(QWidget):
             scroll.setWidgetResizable(True)
             scroll.setWidget(page)
             self.pages.addWidget(scroll)
+        self.nav.item(0).setHidden(True)
         self.finish_page.build_button.setFont(QFont("Rubik UI", 12, QFont.Bold))
 
         self.info_page.name_input.textChanged.connect(self.folder_page.set_application_name)
@@ -239,7 +259,9 @@ class InstallerPanel(QWidget):
         model = self.files_page.files_list.model()
         for signal in (model.rowsInserted, model.rowsRemoved, model.dataChanged):
             signal.connect(self.settings_changed)
-        self.nav.setCurrentRow(0)
+        self._reachable = 1
+        self.pages.setCurrentIndex(1)
+        self.nav.setCurrentRow(1)
         self.refresh()
         from exe_builder.ui.ui_diagnostics import UIDiagnostics
         self.diagnostics = UIDiagnostics.from_environment(self)
@@ -348,11 +370,11 @@ class InstallerPanel(QWidget):
             diagnostics.record("validation_completed", duration_ms=result.duration_ms)
         if self._reachable or (purpose and purpose[0] == "restore"):
             self._reachable = next((i for i in range(1, 9) if self._errors[i]), 9)
+        self._render_validation()
         if purpose and purpose[0] == "restore":
-            self.nav.setCurrentRow(1)
+            self.nav.setCurrentRow(self._reachable if purpose[1] else 1)
         elif purpose and purpose[0] == "advance" and self._can_navigate(purpose[1] + 1):
             self.nav.setCurrentRow(purpose[1] + 1)
-        self._render_validation()
         if purpose and purpose[0] == "build":
             self.finish_page.build_validated(result)
 
@@ -410,7 +432,7 @@ class InstallerPanel(QWidget):
             status.setStyleSheet(style)
 
     def _can_navigate(self, index):
-        if not 0 <= index < len(self.sections) or self.finish_page.busy:
+        if not 1 <= index < len(self.sections) or self.finish_page.busy:
             return False
         current = self.pages.currentIndex()
         if self._validation_pending:
@@ -433,14 +455,6 @@ class InstallerPanel(QWidget):
             self.nav.blockSignals(True)
             self.nav.setCurrentRow(current)
             self.nav.blockSignals(False)
-            return
-        load_selection = (self._reachable == 0
-                          or self.preset_dropdown.currentData() != self.active_preset_id)
-        if current == 0 and index > 0 and load_selection:
-            self.nav.blockSignals(True)
-            self.nav.setCurrentRow(current)
-            self.nav.blockSignals(False)
-            self.load_selected_setup()
             return
         diagnostics = getattr(self, "diagnostics", None)
         if diagnostics is None:
@@ -471,10 +485,28 @@ class InstallerPanel(QWidget):
             self.host.close()
 
 
+    def sync_preset_selection(self, source, index):
+        for dropdown in (self.preset_dropdown, self.build_preset_dropdown):
+            if dropdown is not source:
+                previous = dropdown.blockSignals(True)
+                dropdown.setCurrentIndex(index)
+                dropdown.blockSignals(previous)
+            dropdown.setToolTip(source.currentText())
+        self.update_delete_setup_action()
+
+    def activate_preset(self, index):
+        if self.finish_page.busy or self.host.building:
+            return
+        self.preset_dropdown.setCurrentIndex(index)
+        self.load_selected_setup()
+
     def update_delete_setup_action(self):
+        busy = self.finish_page.busy or self.host.building
+        self.preset_dropdown.setEnabled(not busy)
+        self.build_preset_dropdown.setEnabled(not busy)
         self.delete_setup_button.setEnabled(
             bool(self.preset_dropdown.currentData())
-            and not self.finish_page.busy)
+            and not busy)
 
     def confirm_delete_setup(self, name):
         dialog = QMessageBox(self)
@@ -492,7 +524,7 @@ class InstallerPanel(QWidget):
 
     def delete_selected_setup(self):
         preset_id = self.preset_dropdown.currentData()
-        if not preset_id or self.finish_page.busy:
+        if not preset_id or self.finish_page.busy or self.host.building:
             return
         if not self.confirm_delete_setup(self.preset_dropdown.currentText()):
             return
@@ -508,6 +540,8 @@ class InstallerPanel(QWidget):
         self.refresh_presets()
 
     def refresh_presets(self, selected_id=None):
+        previous = self.preset_dropdown.blockSignals(True)
+        build_previous = self.build_preset_dropdown.blockSignals(True)
         self.preset_dropdown.clear()
         self.preset_dropdown.addItem("New setup", None)
         try:
@@ -521,9 +555,14 @@ class InstallerPanel(QWidget):
         self.preset_warning.setVisible(bool(self.preset_warning.text()))
         index = self.preset_dropdown.findData(selected_id)
         self.preset_dropdown.setCurrentIndex(max(0, index))
+        self.preset_dropdown.blockSignals(previous)
+        self.build_preset_dropdown.blockSignals(build_previous)
+        self.sync_preset_selection(self.preset_dropdown, self.preset_dropdown.currentIndex())
 
 
     def load_selected_setup(self):
+        if self.finish_page.busy or self.host.building:
+            return False
         try:
             preset_id = self.preset_dropdown.currentData()
             preset = self.preset_store.load(preset_id) if preset_id else None
@@ -533,6 +572,9 @@ class InstallerPanel(QWidget):
             self.active_preset_name = preset["name"] if preset else ""
         except (OSError, ValueError) as error:
             self._restoring = False
+            index = max(0, self.preset_dropdown.findData(self.active_preset_id))
+            self.preset_dropdown.setCurrentIndex(index)
+            self.sync_preset_selection(self.preset_dropdown, index)
             self.preset_warning.setText(f"Could not load saved setup: {error}")
             self.preset_warning.setVisible(True)
             return False

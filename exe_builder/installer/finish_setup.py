@@ -2,6 +2,7 @@ from pathlib import Path
 import os
 
 from PySide6.QtCore import Signal, Qt
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QPlainTextEdit,
     QProgressBar, QPushButton, QVBoxLayout, QWidget,
@@ -84,7 +85,10 @@ class FinishSetupPage(QWidget):
         self.progress.setValue(0)
         layout.addWidget(self.progress)
         buttons = QHBoxLayout()
-        self.save_button = QPushButton("Save Setup")
+        self.save_button = QPushButton("Save setup")
+        self.save_button.setAccessibleName("Save current installer setup")
+        self.save_button.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.save_button.setFixedSize(135, 28)
         self.save_button.clicked.connect(self.save_setup)
         self.build_button = QPushButton("Build Setup")
         self.build_button.clicked.connect(self.build)
@@ -92,9 +96,27 @@ class FinishSetupPage(QWidget):
         self.run_button.clicked.connect(self.run_setup)
         self.folder_button = QPushButton("Open Folder")
         self.folder_button.clicked.connect(self.open_folder)
-        for button in (self.save_button, self.build_button, self.run_button, self.folder_button):
+        for button in (self.build_button, self.run_button, self.folder_button):
             buttons.addWidget(button)
         layout.addLayout(buttons)
+        self.saved_setups_section = QWidget()
+        saved_layout = QVBoxLayout(self.saved_setups_section)
+        saved_layout.setContentsMargins(0, 0, 0, 0)
+        saved_layout.setSpacing(16)
+        self.saved_setups_label = QLabel("Saved setups")
+        from exe_builder.ui.styles import button_base
+        self.saved_setups_label.setFont(QFont("Rubik UI", 12, QFont.Bold))
+        self.saved_setups_label.setAlignment(Qt.AlignCenter)
+        saved_layout.addWidget(self.saved_setups_label)
+        self.save_button.setStyleSheet(button_base() + "QPushButton { padding: 0px 9px; }")
+        saved_controls = QHBoxLayout()
+        saved_controls.setContentsMargins(0, 0, 0, 0)
+        saved_controls.setSpacing(8)
+        saved_controls.addWidget(self.save_button)
+        saved_controls.addWidget(window.build_preset_dropdown, 1)
+        saved_controls.addWidget(window.delete_setup_button)
+        saved_layout.addLayout(saved_controls)
+        layout.addWidget(self.saved_setups_section)
         self.save_status = QLabel()
         self.save_status.setTextFormat(Qt.TextFormat.PlainText)
         self.save_status.setWordWrap(True)

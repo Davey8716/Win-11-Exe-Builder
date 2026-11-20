@@ -23,8 +23,11 @@ The modes provide controlled PySide6 workflows for selection, validation, output
 
 ## Installer Builder
 
-Select **Installer Builder** in the sidebar. Choose **New setup** or load an existing
-saved setup, then use **Continue** to progress through Application Info, Application
+Select **Installer Builder** in the sidebar. Use its sidebar dropdown to choose
+**New setup** or load a saved setup. The Build page also has a matching saved-setup
+dropdown, **Save setup**, and **Delete** controls. Loading a saved setup opens Build
+when its settings are ready, or the first section needing attention. Selecting
+**New setup** opens Application Info. Use **Continue** to progress through Application Info, Application
 Folder, Application Files, Shortcuts, Uninstaller, Documentation, Install Mode,
 Compiler Settings, and Build. Earlier unlocked tabs remain available for editing.
 Valid sections show green frames and readiness wording. Build Setup is enabled only

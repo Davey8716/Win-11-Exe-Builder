@@ -488,9 +488,9 @@ def test_saved_encryption_choice_waits_for_password_reentry(panel, encrypted):
 
 
 def test_guided_progression_and_readiness(panel, tmp_path):
-    assert panel._reachable == 0
-    panel.advance(0)
-    wait_validation(panel)
+    assert panel._reachable == 1
+    assert panel.nav.currentRow() == 1
+    assert panel.nav.item(0).isHidden()
     panel.advance(1)
     wait_validation(panel)
     assert panel.nav.currentRow() == 1
@@ -556,6 +556,7 @@ def test_legacy_presets_keep_password_private_and_restore_progress(panel, tmp_pa
     assert panel.compiler_page.password_input.text() == ""
     assert panel.compiler_page.needs_password()
     assert panel._reachable == 8
+    assert panel.pages.currentIndex() == 8
     assert not panel.finish_page.build_button.isEnabled()
     panel.compiler_page.password_input.setText("secret")
     wait_validation(panel)
@@ -656,7 +657,7 @@ def test_tab_switching_does_not_revalidate(panel, tmp_path, monkeypatch, with_fi
     monkeypatch.setattr(panel, "section_errors", validate)
     monkeypatch.setattr(SetupConfig, "collect_files", validate)
     for _ in range(3):
-        for index in range(panel._reachable + 1):
+        for index in range(1, panel._reachable + 1):
             panel.nav.setCurrentRow(index)
             QApplication.processEvents()
             assert panel.pages.currentIndex() == index
@@ -1097,27 +1098,60 @@ def test_sidebar_loads_new_setup_and_unlocks_valid_jumps(panel, tmp_path):
     panel.hide()
 
 
-def test_sidebar_load_failure_stays_on_saved_setups(panel, monkeypatch):
+def test_sidebar_load_failure_preserves_current_page(panel, monkeypatch):
     monkeypatch.setattr(panel.preset_store, "load", Mock(side_effect=OSError("Cannot read setup")))
     panel.preset_dropdown.addItem("Broken", "broken")
     panel.preset_dropdown.setCurrentIndex(1)
-    panel.nav.setCurrentRow(1)
-    assert panel.nav.currentRow() == panel.pages.currentIndex() == 0
+    panel.preset_dropdown.activated.emit(1)
+    assert panel.nav.currentRow() == panel.pages.currentIndex() == 1
     assert "Cannot read setup" in panel.preset_warning.text()
+    assert panel.preset_dropdown.currentIndex() == panel.build_preset_dropdown.currentIndex() == 0
 
 
 def test_sidebar_loads_selected_saved_setup(panel, tmp_path):
     populate(panel, tmp_path)
     preset = panel.preset_store.save("Saved", capture_settings(panel))
     panel.refresh_presets(preset["id"])
-    panel.nav.setCurrentRow(0)
-    panel.nav.setCurrentRow(1)
+    panel.preset_dropdown.activated.emit(panel.preset_dropdown.currentIndex())
     wait_validation(panel)
     assert panel.active_preset_id == preset["id"]
-    assert panel.pages.currentIndex() == 1
+    assert panel.pages.currentIndex() == 9
     assert panel._reachable == 9
     panel.nav.setCurrentRow(9)
     assert panel.pages.currentIndex() == 9
+
+
+@pytest.mark.parametrize("source", ["preset_dropdown", "build_preset_dropdown"])
+def test_saved_setup_opens_first_invalid_page(panel, tmp_path, source):
+    executable = populate(panel, tmp_path)
+    preset = panel.preset_store.save("Missing EXE", capture_settings(panel))
+    panel.refresh_presets(preset["id"])
+    panel.nav.setCurrentRow(9)
+    executable.unlink()
+    getattr(panel, source).activated.emit(1)
+    wait_validation(panel)
+    assert panel.nav.currentRow() == panel.pages.currentIndex() == 3
+    assert panel.active_preset_id == preset["id"]
+    assert not panel.finish_page.build_button.isEnabled()
+
+
+def test_combined_build_locks_setup_controls(panel, tmp_path, monkeypatch):
+    populate(panel, tmp_path)
+    preset = panel.preset_store.save("Keep", capture_settings(panel))
+    panel.refresh_presets(preset["id"])
+    panel.host.building = True
+    panel.update_delete_setup_action()
+    assert not panel.preset_dropdown.isEnabled()
+    assert not panel.build_preset_dropdown.isEnabled()
+    assert not panel.delete_setup_button.isEnabled()
+    load = Mock()
+    delete = Mock()
+    monkeypatch.setattr(panel.preset_store, "load", load)
+    monkeypatch.setattr(panel.preset_store, "delete", delete)
+    panel.activate_preset(1)
+    panel.delete_selected_setup()
+    load.assert_not_called()
+    delete.assert_not_called()
 
 
 @pytest.mark.parametrize("existing_exe", [False, True])
@@ -1157,3 +1191,49 @@ def test_build_page_can_switch_combined_setup_to_standalone(panel, tmp_path, mon
     assert not config.application_from_combined
     assert config.executable == str(tmp_path / "App.exe")
     factory.return_value.start.assert_called_once()
+
+
+def test_installer_setup_dropdowns_load_reset_and_lock_during_build(panel, tmp_path, monkeypatch):
+    from PySide6.QtCore import Qt
+
+    assert panel.preset_dropdown.parentWidget() is panel.sidebar
+    assert panel.build_preset_dropdown.parentWidget() is panel.finish_page.saved_setups_section
+    assert panel.build_preset_dropdown.model() is panel.preset_dropdown.model()
+    assert panel.preset_dropdown.height() == 28
+    populate(panel, tmp_path)
+    preset = panel.preset_store.save("Example", capture_settings(panel))
+    panel.refresh_presets(preset["id"])
+    panel.nav.setCurrentRow(9)
+    panel.info_page.name_input.setText("Unsaved edit")
+    panel.build_preset_dropdown.activated.emit(1)
+    wait_validation(panel)
+    assert panel.info_page.name_input.text() == "Example"
+    assert panel.pages.currentIndex() == 9
+    assert panel.active_preset_id == preset["id"]
+    assert panel.build_preset_dropdown.currentIndex() == panel.preset_dropdown.currentIndex() == 1
+    panel.show()
+    panel.nav.setCurrentRow(9)
+    QApplication.processEvents()
+    controls = (panel.finish_page.save_button, panel.build_preset_dropdown, panel.delete_setup_button)
+    assert all(control.isVisible() for control in controls)
+    assert len({control.mapTo(panel, control.rect().center()).y() for control in controls}) == 1
+    assert panel.pages.currentWidget().horizontalScrollBar().maximum() == 0
+    panel.finish_page.worker = Mock()
+    panel.finish_page.worker.isRunning.return_value = True
+    panel.on_build_busy(True)
+    assert not panel.preset_dropdown.isEnabled()
+    assert not panel.build_preset_dropdown.isEnabled()
+    assert not panel.delete_setup_button.isEnabled()
+    panel.activate_preset(0)
+    assert panel.active_preset_id == preset["id"]
+    panel.finish_page.worker = None
+    panel.on_build_busy(False)
+    panel.preset_dropdown.setCurrentIndex(0)
+    panel.preset_dropdown.activated.emit(0)
+    wait_validation(panel)
+    assert panel.active_preset_id is None
+    assert panel.info_page.name_input.text() == ""
+    assert panel.nav.currentRow() == 1
+    assert panel.build_preset_dropdown.currentIndex() == 0
+    assert panel.preset_store.load(preset["id"])
+    panel.hide()
