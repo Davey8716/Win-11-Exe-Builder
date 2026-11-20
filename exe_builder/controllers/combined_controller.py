@@ -192,6 +192,7 @@ class CombinedController(QWidget):
         actions.addWidget(self.run_button)
         layout.addLayout(actions)
         self.details = QPlainTextEdit()
+        self.details.setFont(QFont("Rubik", 12, QFont.Bold))
         self.details.setReadOnly(True)
         self.details.setMaximumBlockCount(2000)
         self.details.setMinimumHeight(110)
