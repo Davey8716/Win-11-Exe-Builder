@@ -13,6 +13,7 @@ from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 WINDOW = "#282832"
 PANEL = "#3a4860"
 BUTTON = "#4a6fa8"
+BUTTON_HOVER = "#6085be"
 SUCCESS = "#11bd27"
 
 
@@ -41,7 +42,7 @@ def installer_stylesheet(*, use_runtime_font=True):
             selection-background-color: {BUTTON}; border: 2px solid black; }}
         QPushButton {{ background: {BUTTON}; color: white; border: 2px solid black;
             border-radius: 4px; padding: 6px 9px; }}
-        QPushButton:hover {{ background: #5d6b83; }}
+        QPushButton:enabled:hover:!pressed {{ background: {BUTTON_HOVER}; }}
         QPushButton:pressed {{ background: {PANEL}; }}
         QPushButton:focus, QLineEdit:focus, QComboBox:focus {{ border-color: #50beff; }}
         QPushButton:disabled, QLineEdit:disabled, QComboBox:disabled {{
