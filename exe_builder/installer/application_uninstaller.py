@@ -12,11 +12,11 @@ class ApplicationUninstallerPage(QWidget):
         layout.setSpacing(14)
         heading = QLabel("Application Uninstaller")
         layout.addWidget(heading)
-        intro = QLabel("Choose how people can uninstall your application.")
+        intro = QLabel("Choose how users can uninstall your application.")
         layout.addWidget(intro)
         self.create_uninstaller = QCheckBox("Create an uninstaller")
         self.create_uninstaller.setChecked(True)
-        self.register_app = QCheckBox("Show in Windows Installed apps")
+        self.register_app = QCheckBox("Show the application in Windows Settings > Installed apps")
         self.register_app.setChecked(True)
         for control in (self.create_uninstaller, self.register_app):
             layout.addWidget(control)

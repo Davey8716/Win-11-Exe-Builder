@@ -346,7 +346,7 @@ def test_restart_tolerates_unavailable_installer_setup_and_bad_state(window, pro
         assert restored.info_page.name_input.text() == ""
         assert restored._read_installer_state().get("active_preset_id") is None
         if problem in ("missing", "corrupt_setup", "invalid_id"):
-            assert "previously open saved setup" in restored.preset_warning.text()
+            assert "previously open saved configuration" in restored.preset_warning.text()
     finally:
         reopened.suppress_exit_dialogue_enabled = True
         reopened.close()

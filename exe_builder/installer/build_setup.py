@@ -184,7 +184,7 @@ class BuildThread(QThread):
                     raise RuntimeError("The uninstaller build did not produce a Windows EXE.")
                 self.report_progress(55)
             self._compiler_range = (55 if c.uninstaller["enabled"] else 20, 95)
-            self.stage.emit("Building standalone setup EXE (this can take a few minutes)...")
+            self.stage.emit("Building installer EXE (this can take a few minutes)...")
             command = [c.build_python, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
                        "--windowed", "--noupx", "--name", "Setup", "--distpath", str(work / "dist"),
                        "--workpath", str(work / "build"), "--specpath", str(work),
@@ -212,7 +212,7 @@ class BuildThread(QThread):
             if not generated.is_file() or generated.read_bytes()[:2] != b"MZ":
                 raise RuntimeError("The build did not produce a valid Windows EXE.")
             self.report_progress(95)
-            self.stage.emit("Saving setup EXE...")
+            self.stage.emit("Saving installer EXE...")
             c.output.parent.mkdir(parents=True, exist_ok=True)
             staging = None
             try:

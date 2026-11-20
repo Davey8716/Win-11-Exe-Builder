@@ -17,13 +17,13 @@ class ApplicationFilesPage(QWidget):
         layout.setSpacing(8)
         heading = QLabel("Application Files")
         layout.addWidget(heading)
-        layout.addWidget(QLabel("Choose the files that make up your application."))
+        layout.addWidget(QLabel("Select the application EXE and any additional files or folders to include."))
         layout.addSpacing(6)
-        self.use_combined_build = QCheckBox("Use application from Build Both")
+        self.use_combined_build = QCheckBox("Use the application created by 'Build Both'")
         self.use_combined_build.setToolTip("Configure the installer now; Build Both supplies the fresh EXE and all supporting files.")
         layout.addWidget(self.use_combined_build)
 
-        label = QLabel("Application main executable file (required for standalone setup builds)")
+        label = QLabel("Main application EXE (required when building only the installer)")
         layout.addWidget(label)
         executable_row = QHBoxLayout()
         self.executable_input = QLineEdit()
@@ -35,10 +35,10 @@ class ApplicationFilesPage(QWidget):
         executable_row.addWidget(browse)
         layout.addLayout(executable_row)
 
-        self.launch_after_install = QCheckBox("Allow the user to start the application after setup has finished.")
+        self.launch_after_install = QCheckBox("Offer to launch the application after installation")
         self.launch_after_install.setChecked(True)
         layout.addWidget(self.launch_after_install)
-        layout.addWidget(QLabel("Other application files and folders"))
+        layout.addWidget(QLabel("Additional files and folders"))
         files_row = QHBoxLayout()
         self.files_list = QListWidget()
         self.files_list.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
@@ -69,7 +69,7 @@ class ApplicationFilesPage(QWidget):
         for control in self._manual_controls:
             control.setEnabled(manual)
         self.remove_button.setEnabled(manual and bool(self.files_list.selectedItems()))
-        self.executable_input.setPlaceholderText("Select your application's EXE" if manual else "Fresh application supplied by Build Both")
+        self.executable_input.setPlaceholderText("Select your application's EXE" if manual else "Application supplied by Build Both")
 
     def browse_executable(self):
         path, _ = QFileDialog.getOpenFileName(self, "Select application executable", "", "Executable files (*.exe)")

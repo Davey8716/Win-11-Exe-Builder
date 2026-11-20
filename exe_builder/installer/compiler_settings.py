@@ -23,12 +23,12 @@ class CompilerSettingsPage(QWidget):
         heading = QLabel("Compiler Settings")
         layout.addWidget(heading)
         intro = QLabel(
-            "Choose where to save the installer EXE, its filename and icon, and whether it requires a password. "
-            "Running the installer EXE installs your application on the person's computer."
+            "Choose where to save the installer EXE, set its filename and icon, "
+            "and optionally require a password to run it."
         )
         intro.setWordWrap(True)
         layout.addWidget(intro)
-        self.python_label = QLabel("Choose a Python 3.11+ interpreter for installer compilation.")
+        self.python_label = QLabel("Choose a Python 3.11+ interpreter to build the installer.")
         self.python_label.setWordWrap(True)
         self.python_label.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.python_label)
@@ -39,8 +39,9 @@ class CompilerSettingsPage(QWidget):
         layout.addWidget(self.python_input)
         python_actions = QHBoxLayout()
         self.python_browse = QPushButton("Select Python…")
-        self.python_check = QPushButton("Check dependencies")
-        self.python_copy = QPushButton("Copy install command")
+        self.python_check = QPushButton("Check Dependencies")
+        self.python_copy = QPushButton("Copy Install Command")
+        self.python_copy.setToolTip("Copy the PowerShell command to install the Python build dependencies.")
         for button in (self.python_browse, self.python_check, self.python_copy):
             button.setFont(QFont("Rubik", 11, QFont.Bold))
             button.setMinimumWidth(180)
@@ -57,7 +58,7 @@ class CompilerSettingsPage(QWidget):
         layout.addSpacing(6)
 
         self.output_folder_input = self.add_field(
-            layout, "Save setup EXE in", "Leave empty to save the installer EXE to your Desktop",
+            layout, "Installer output folder", "Leave empty to save to your Desktop",
             self.browse_output_folder, self.revert_output_folder,
         )
         self.output_folder_input.editingFinished.connect(self.output_folder_committed.emit)
@@ -67,14 +68,14 @@ class CompilerSettingsPage(QWidget):
         self.output_save_status.hide()
         layout.addWidget(self.output_save_status)
         self.filename_input = self.add_field(
-            layout, "Setup EXE filename (without .exe)", "Example: MyAppSetup",
+            layout, "Installer filename (without .exe)", "Example: MyAppSetup",
         )
         self.filename_input.setText("mysetup")
-        self.sync_exe_name = QCheckBox("Use original EXE name")
+        self.sync_exe_name = QCheckBox("Use the application EXE filename")
         layout.addWidget(self.sync_exe_name)
         filename_help = (
             "Manual filenames get _setup appended when editing finishes. "
-            "Use original EXE name appends _Setup. This names the installer file only."
+            "Using the application EXE filename removes its .exe extension and appends _Setup. This names the installer file only."
         )
         self.filename_input.setToolTip(filename_help)
         self.sync_exe_name.setToolTip(filename_help)
@@ -86,7 +87,7 @@ class CompilerSettingsPage(QWidget):
         self.sync_exe_name.toggled.connect(self.update_filename_sync)
         self.filename_input.editingFinished.connect(self.normalize_filename)
         self.icon_input = self.add_field(
-            layout, "Setup EXE icon (optional .ico file)", "Leave empty to use the default setup icon",
+            layout, "Installer icon (.ico, optional)", "Leave empty to use the default installer icon",
             self.browse_icon,
         )
         self.password_visibility_button = QPushButton()
@@ -95,18 +96,18 @@ class CompilerSettingsPage(QWidget):
         self.password_visibility_button.setIconSize(QSize(20, 20))
         self.password_visibility_button.toggled.connect(self.set_password_visible)
         self.password_input = self.add_field(
-            layout, "Password required to run setup (optional)", "Enter setup encryption password",
+            layout, "Installer password", "Enter a password",
             trailing_widget=self.password_visibility_button,
         )
         self.set_password_visible(False)
         self.apply_compact_field_widths()
         self.saved_password_required = False
         self.encrypt_preference = False
-        self.encrypt_files = QCheckBox("Also use this password to encrypt the packaged application files")
+        self.encrypt_files = QCheckBox("Require an installer password and encrypt packaged application files")
         self.encrypt_files.toggled.connect(self.remember_encryption_preference)
         self.password_input.textChanged.connect(self.update_password_state)
         layout.addWidget(self.encrypt_files)
-        self.remove_password_requirement = QCheckBox("Remove the saved setup's password requirement")
+        self.remove_password_requirement = QCheckBox("Remove the saved configuration's password requirement")
         self.remove_password_requirement.setVisible(False)
         self.remove_password_requirement.toggled.connect(self.update_password_state)
         layout.addWidget(self.remove_password_requirement)
@@ -218,8 +219,8 @@ class CompilerSettingsPage(QWidget):
             browse.clicked.connect(browse_action)
             row.addWidget(browse)
         if revert_action:
-            revert = QPushButton("Revert")
-            revert.setToolTip("Reset output folder to Desktop.")
+            revert = QPushButton("Reset to Desktop")
+            revert.setToolTip("Reset the output folder to your Desktop.")
             revert.clicked.connect(revert_action)
             row.addWidget(revert)
         row.addStretch()
@@ -232,19 +233,19 @@ class CompilerSettingsPage(QWidget):
         self.output_folder_committed.emit()
 
     def browse_output_folder(self):
-        path = QFileDialog.getExistingDirectory(self, "Choose where to save the setup EXE")
+        path = QFileDialog.getExistingDirectory(self, "Choose where to save the installer EXE")
         if path:
             self.output_folder_input.setText(path)
             self.output_folder_committed.emit()
 
     def browse_icon(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Choose setup EXE icon", "", "Icon files (*.ico)")
+        path, _ = QFileDialog.getOpenFileName(self, "Choose installer icon", "", "Icon files (*.ico)")
         if path:
             self.icon_input.setText(path)
 
     def validation_message(self):
         if self.needs_password():
-            return "Enter a password or untick the password option."
+            return "Enter an installer password or remove the password requirement."
         folder = self.output_folder_input.text().strip()
         if folder and not Path(folder).is_dir():
             return "Choose an existing output folder, or leave it empty for the default."

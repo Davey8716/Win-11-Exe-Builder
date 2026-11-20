@@ -155,7 +155,7 @@ def test_delete_setup_confirmation(panel, action, all_setups):
     def respond():
         dialog = panel.findChild(QMessageBox)
         assert dialog is not None
-        assert ("all saved installer setups" if all_setups else "Selected setup") in dialog.text()
+        assert ("all saved installer configurations" if all_setups else "Selected setup") in dialog.text()
         assert dialog.defaultButton() is dialog.button(QMessageBox.StandardButton.Cancel)
         if action == "escape":
             QTest.keyClick(dialog, Qt.Key.Key_Escape)
@@ -457,8 +457,8 @@ def test_empty_password_blocks_compiler_progression(panel, tmp_path, monkeypatch
         color = Colors.ERROR if missing else Colors.SUCCESS
         assert qcolor_name(color) in panel.frames[8].styleSheet()
         if missing:
-            assert "Enter a password" in compiler.validation_label.text()
-            assert "Enter a password" in panel.build_error()
+            assert "Enter an installer password" in compiler.validation_label.text()
+            assert "Enter an installer password" in panel.build_error()
             panel.advance(8)
             wait_validation(panel)
             assert panel.nav.currentRow() == 8
@@ -567,7 +567,18 @@ def test_guided_progression_and_readiness(panel, tmp_path):
         assert panel.nav.currentRow() == index + 1
     assert panel.finish_page.build_button.isEnabled()
     assert qcolor_name(Colors.SUCCESS) in panel.frames[9].styleSheet()
-    assert panel.statuses[9].text() == "Build ready"
+    assert panel.statuses[9].text() == "Ready to build"
+    panel.files_page.use_combined_build.setChecked(True)
+    panel.refresh()
+    wait_validation(panel)
+    assert not panel.finish_page.build_button.isEnabled()
+    assert panel.statuses[9].text() == "Use Build Both to build the application and installer"
+    assert "Use Existing EXE" in panel.finish_page.status.text()
+    panel.files_page.use_combined_build.setChecked(False)
+    panel.refresh()
+    wait_validation(panel)
+    assert panel.finish_page.build_button.isEnabled()
+    assert panel.statuses[9].text() == "Ready to build"
     panel.info_page.name_input.clear()
     panel.refresh()
     wait_validation(panel)
@@ -664,7 +675,7 @@ def test_busy_locks_inputs_and_keeps_cancellation(panel, tmp_path):
     worker.isRunning.return_value = False
     panel.on_build_busy(False)
     assert panel.info_page.isEnabled()
-    assert panel.finish_page.build_button.text() == "Build Setup"
+    assert panel.finish_page.build_button.text() == "Build Installer"
 
 
 def test_build_page_keeps_existing_artifact_on_revisit(panel, tmp_path):
@@ -686,10 +697,12 @@ def test_failure_and_cancel_messages_survive_refresh(panel, tmp_path):
     panel.finish_page.on_failure("Compiler failed")
     panel.on_build_busy(False)
     assert panel.finish_page.status.text() == "Build failed: Compiler failed"
+    assert panel.statuses[9].text() == "Build failed"
     panel.finish_page.on_cancelled()
     panel.refresh()
     wait_validation(panel)
     assert "Build cancelled" in panel.finish_page.status.text()
+    assert panel.statuses[9].text() == "Build cancelled"
 
 
 def test_all_tabs_fit_window_without_horizontal_scrolling(panel, tmp_path):

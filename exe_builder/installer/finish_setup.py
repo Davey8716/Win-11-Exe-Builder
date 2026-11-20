@@ -20,8 +20,8 @@ def style_white_dialog(dialog):
 
 def prompt_setup_name(parent, text):
     dialog = QInputDialog(parent)
-    dialog.setWindowTitle("Save Setup")
-    dialog.setLabelText("Saved setup name:")
+    dialog.setWindowTitle("Save Configuration")
+    dialog.setLabelText("Saved configuration name:")
     dialog.setTextValue(text)
     style_white_dialog(dialog)
     accepted = bool(dialog.exec())
@@ -33,9 +33,9 @@ def prompt_setup_name(parent, text):
 def confirm_replace_saved_setup(parent, name):
     dialog = QMessageBox(parent)
     dialog.setOption(QMessageBox.Option.DontUseNativeDialog, True)
-    dialog.setWindowTitle("Replace saved setup?")
+    dialog.setWindowTitle("Replace saved configuration?")
     dialog.setTextFormat(Qt.TextFormat.PlainText)
-    dialog.setText(f"Replace the saved setup '{name}'?")
+    dialog.setText(f"Replace the saved configuration '{name}'?")
     dialog.setIcon(QMessageBox.Icon.Question)
     dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
     dialog.setDefaultButton(QMessageBox.StandardButton.No)
@@ -62,9 +62,9 @@ class FinishSetupPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(36, 24, 36, 16)
         layout.setSpacing(12)
-        heading = QLabel("Finish Setup")
+        heading = QLabel("Build Installer")
         layout.addWidget(heading)
-        intro = QLabel("Build a setup EXE here, then share it or run it to install your application.")
+        intro = QLabel("Review your settings, then build the installer EXE. You can share it or run it to install your application.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
         self.summary = QPlainTextEdit()
@@ -85,16 +85,16 @@ class FinishSetupPage(QWidget):
         self.progress.setValue(0)
         layout.addWidget(self.progress)
         buttons = QHBoxLayout()
-        self.save_button = QPushButton("Save setup")
-        self.save_button.setAccessibleName("Save current installer setup")
+        self.save_button = QPushButton("Save Configuration")
+        self.save_button.setAccessibleName("Save current installer configuration")
         self.save_button.setFont(QFont("Rubik", 12, QFont.Bold))
-        self.save_button.setFixedSize(135, 28)
+        self.save_button.setFixedSize(205, 28)
         self.save_button.clicked.connect(self.save_setup)
-        self.build_button = QPushButton("Build Setup")
+        self.build_button = QPushButton("Build Installer")
         self.build_button.clicked.connect(self.build)
-        self.run_button = QPushButton("Run Setup")
+        self.run_button = QPushButton("Run Installer")
         self.run_button.clicked.connect(self.run_setup)
-        self.folder_button = QPushButton("Open Folder")
+        self.folder_button = QPushButton("Open Output Folder")
         self.folder_button.clicked.connect(self.open_folder)
         for button in (self.build_button, self.run_button, self.folder_button):
             buttons.addWidget(button)
@@ -103,7 +103,7 @@ class FinishSetupPage(QWidget):
         saved_layout = QVBoxLayout(self.saved_setups_section)
         saved_layout.setContentsMargins(0, 0, 0, 0)
         saved_layout.setSpacing(16)
-        self.saved_setups_label = QLabel("Saved setups")
+        self.saved_setups_label = QLabel("Saved configurations")
         from exe_builder.ui.styles import button_base
         self.saved_setups_label.setFont(QFont("Rubik", 12, QFont.Bold))
         self.saved_setups_label.setAlignment(Qt.AlignCenter)
@@ -121,25 +121,25 @@ class FinishSetupPage(QWidget):
         backup_layout = QVBoxLayout(self.backup_section)
         backup_layout.setContentsMargins(0, 0, 0, 0)
         backup_layout.setSpacing(16)
-        backup_label = QLabel("Setups backup")
+        backup_label = QLabel("Configuration backup")
         backup_label.setFont(self.saved_setups_label.font())
         backup_label.setAlignment(Qt.AlignCenter)
         backup_layout.addWidget(backup_label)
         backup_controls = QHBoxLayout()
         backup_controls.setSpacing(8)
         backup_controls.addStretch()
-        self.export_setups_button = QPushButton("Export setups")
-        self.import_setups_button = QPushButton("Import setups")
+        self.export_setups_button = QPushButton("Export Configurations")
+        self.import_setups_button = QPushButton("Import Configurations")
         for button in (self.export_setups_button, self.import_setups_button):
-            button.setFixedSize(160, 28)
+            button.setFixedSize(225, 28)
             button.setFont(self.save_button.font())
             button.setStyleSheet(button_base() + "QPushButton { padding: 0px 9px; }")
             backup_controls.addWidget(button)
         backup_controls.addStretch()
         backup_layout.addLayout(backup_controls)
         layout.addWidget(self.backup_section)
-        self.export_setups_button.setToolTip("Back up all saved installer setups to JSON. Source files and passwords are excluded.")
-        self.import_setups_button.setToolTip("Merge installer setups from a JSON backup into your saved setups.")
+        self.export_setups_button.setToolTip("Back up all saved installer configurations to JSON. Source files and passwords are excluded.")
+        self.import_setups_button.setToolTip("Merge installer configurations from a JSON backup into your saved configurations.")
         self.export_setups_button.clicked.connect(window.export_setups)
         self.import_setups_button.clicked.connect(lambda: window.import_setups())
         self.save_status = QLabel()
@@ -175,10 +175,10 @@ class FinishSetupPage(QWidget):
             self.summary.setPlainText(str(error))
         self.summary.verticalScrollBar().setValue(0)
         if self.outcome is None:
-            self.status.setText("Ready to build. Click Build Setup to create your installer.")
+            self.status.setText("Ready to build. Click Build Installer to create your installer.")
             self.progress.setRange(0, 100)
             self.progress.setValue(0)
-        self.build_button.setText("Build Again" if self.output else "Build Setup")
+        self.build_button.setText("Build Again" if self.output else "Build Installer")
         self.update_actions(build_error=build_error)
 
     def summary_text(self, config):
@@ -204,7 +204,7 @@ class FinishSetupPage(QWidget):
                 f"Website: {value(config.website)}",
             ]),
             ("Application Folder", [
-                f"Install location: {self.window.folder_page.location_input.currentText()}",
+                f"Installation location: {self.window.folder_page.location_input.currentText()}",
                 f"Custom location: {value(config.custom_location)}"
                 + (" (inactive)" if config.location != 2 else ""),
                 f"Application folder name: {value(config.folder)}",
@@ -213,44 +213,44 @@ class FinishSetupPage(QWidget):
             ]),
             ("Application Files", [
                 f"Main executable: {value(config.executable)}",
-                f"Allow launch after installation: {yes_no(config.launch)}",
-                "Other application files and folders:",
+                f"Offer to launch after installation: {yes_no(config.launch)}",
+                "Additional files and folders:",
                 *([f"  {kind.capitalize()}: {path}" for kind, path in config.files]
                   or ["  None selected"]),
             ]),
             ("Application Shortcuts", [
-                f"Start Menu shortcut without a folder: {yes_no(shortcuts['no_folder'])}",
+                f"Shortcut directly in the Start Menu: {yes_no(shortcuts['no_folder'])}",
                 f"Start Menu folder name: {value(shortcuts['folder'])}{inactive}",
                 f"Allow Start Menu folder name changes: {yes_no(shortcuts['change'])}{inactive}",
                 f"Allow skipping Start Menu folder creation: {yes_no(shortcuts['skip'])}{inactive}",
                 f"Website shortcut: {yes_no(shortcuts['website'])}{inactive}",
-                f"Allow desktop shortcut: {yes_no(shortcuts['desktop'])}",
+                f"Offer a desktop shortcut: {yes_no(shortcuts['desktop'])}",
             ]),
             ("Application Uninstaller", [
                 f"Create uninstaller: {yes_no(config.uninstaller['enabled'])}",
-                f"Show in Windows Installed apps: {yes_no(config.uninstaller['enabled'] and config.uninstaller['register'])}",
+                f"Show in Windows Settings > Installed apps: {yes_no(config.uninstaller['enabled'] and config.uninstaller['register'])}",
                 "Files added or changed by the user will be kept.",
             ]),
             ("Application Documentation", [
-                f"License file: {value(config.documents['license'])}",
+                f"Licence agreement file: {value(config.documents['license'])}",
                 f"Information before installation: {value(config.documents['before'])}",
                 f"Information after installation: {value(config.documents['after'])}",
             ]),
-            ("Setup Install Mode", [
-                "Default install mode: " + ("Administrative (all users)" if config.mode == "admin"
-                                           else "Non-administrative (current user only)"),
-                f"Allow command line mode override: {yes_no(config.override_mode)}",
-                f"Ask for install mode at startup: {yes_no(config.ask_mode)}",
+            ("Installation Mode", [
+                "Default installation mode: " + ("All users (requires administrator permission)" if config.mode == "admin"
+                                           else "Current user only"),
+                f"Allow command-line installation mode changes: {yes_no(config.override_mode)}",
+                f"Ask for installation mode when the installer starts: {yes_no(config.ask_mode)}",
             ]),
             ("Compiler Settings", [
-                f"Build Python: {config.build_python or 'Not selected'}",
+                f"Python interpreter used for builds: {config.build_python or 'Not selected'}",
                 f"Python version: {self.window.python_version or 'Not checked'}",
                 f"Output folder: {output_folder}"
                 + (" (default)" if not config.output_folder else ""),
-                f"Setup filename: {config.filename}.exe",
-                f"Setup EXE: {output}",
-                f"Setup icon: {config.icon or 'Default setup icon'}",
-                "Setup password: " + ("Set (hidden)" if config.password else
+                f"Installer filename: {config.filename}.exe",
+                f"Installer EXE: {output}",
+                f"Installer icon: {config.icon or 'Default installer icon'}",
+                "Installer password: " + ("Set (hidden)" if config.password else
                                       "Re-entry required" if self.window.compiler_page.needs_password()
                                       else "Not set"),
                 "Encrypt packaged files: " + (
@@ -307,9 +307,9 @@ class FinishSetupPage(QWidget):
             self.window.active_preset_name = saved["name"]
             self.window.refresh_presets(saved["id"])
             self.window.save_active_setup()
-            self.save_status.setText(f"Saved setup: {saved['name']}")
+            self.save_status.setText(f"Saved configuration: {saved['name']}")
         except (OSError, ValueError) as error:
-            self.save_status.setText(f"Could not save setup: {error}")
+            self.save_status.setText(f"Could not save configuration: {error}")
         self.save_status.setVisible(True)
 
     def build(self):
@@ -331,7 +331,7 @@ class FinishSetupPage(QWidget):
             if config.application_from_combined:
                 raise ValueError("Use the Build EXE + Installer page to build both outputs.")
             if result.output_exists and QMessageBox.question(
-                self, "Replace setup EXE?", f"Replace the existing setup EXE?\n{result.output_path}",
+                self, "Replace installer EXE?", f"Replace the existing installer EXE?\n{result.output_path}",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             ) != QMessageBox.StandardButton.Yes:
@@ -384,7 +384,7 @@ class FinishSetupPage(QWidget):
         self.outcome = "success"
         from exe_builder.ui.styles import Colors, qcolor_name
         self.status.setStyleSheet(f"color: {qcolor_name(Colors.SUCCESS)};")
-        self.status.setText("Your setup EXE is ready. Run Setup to install this application, or Open Folder to share the EXE.")
+        self.status.setText("Your installer EXE is ready. Run Installer to install this application, or Open Output Folder to share the EXE.")
         self.completed.emit()
 
     def on_failure(self, message):
@@ -418,7 +418,7 @@ class FinishSetupPage(QWidget):
             try:
                 os.startfile(str(self.output))
             except OSError as error:
-                self.status.setText(f"Could not run setup: {error}")
+                self.status.setText(f"Could not run installer: {error}")
 
     def open_folder(self):
         if self.output:

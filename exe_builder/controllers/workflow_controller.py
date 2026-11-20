@@ -160,8 +160,8 @@ class WorkflowController:
     def choose_action(self):
         dialog = QMessageBox(self.app)
         dialog.setWindowTitle("Create installer from build")
-        dialog.setText("Start a new installer setup, or reuse the current installer settings? Application files and the icon will be replaced.")
-        new = dialog.addButton("New setup", QMessageBox.ButtonRole.AcceptRole)
+        dialog.setText("Start a new installer configuration, or reuse the current installer settings? Application files and the icon will be replaced.")
+        new = dialog.addButton("New configuration", QMessageBox.ButtonRole.AcceptRole)
         reuse = dialog.addButton("Reuse current settings", QMessageBox.ButtonRole.ActionRole)
         dialog.addButton(QMessageBox.StandardButton.Cancel)
         style_white_dialog(dialog)
@@ -185,7 +185,7 @@ class WorkflowController:
             return True
         return QMessageBox.question(
             self.app, "Discard unsaved installer changes?",
-            "Start a new setup and discard unsaved changes to the current installer draft?",
+            "Start a new configuration and discard unsaved changes to the current installer draft?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         ) == QMessageBox.StandardButton.Yes

@@ -196,7 +196,7 @@ class PresetStore:
                 or payload.get("format") != "win11-exe-builder-saved-setups"
                 or payload.get("version") != 2 or payload.get("builder") != "installer"
                 or not isinstance(payload.get("saved_setups"), list)):
-            raise ValueError("Choose an Installer Builder saved-setups backup.")
+            raise ValueError("Choose an Installer Builder configuration backup.")
         # Validate the entire collection before writing any presets.
         imported = [self._validate_preset(item) for item in payload["saved_setups"]]
         existing, _ = self.list_presets()
@@ -222,7 +222,7 @@ class PresetStore:
             try:
                 self.save(name, settings)
             except OSError as error:
-                raise OSError(f"Imported {added} setup(s) before saving failed: {error}") from error
+                raise OSError(f"Imported {added} configuration(s) before saving failed: {error}") from error
             identities.append(identity)
             identities.append((name, settings))
             names.add(name.casefold())
@@ -236,7 +236,7 @@ class PresetStore:
             try:
                 self.delete(preset["id"])
             except (OSError, ValueError) as error:
-                raise OSError(f"Deleted {deleted} setup(s) before deletion failed: {error}") from error
+                raise OSError(f"Deleted {deleted} configuration(s) before deletion failed: {error}") from error
             deleted += 1
         return deleted, len(errors)
 
@@ -249,7 +249,7 @@ class PresetStore:
             if data["id"] == preset_id:
                 path.unlink()
                 return
-        raise ValueError("Saved setup could not be found or read.")
+        raise ValueError("Saved configuration could not be found or read.")
 
     def load(self, preset_id):
         for path in self.root.glob("*.json"):
@@ -259,7 +259,7 @@ class PresetStore:
                 continue
             if data["id"] == preset_id:
                 return data
-        raise ValueError("Saved setup could not be found or read.")
+        raise ValueError("Saved configuration could not be found or read.")
 
     def list_presets(self):
         presets, errors = [], []
@@ -275,7 +275,7 @@ class PresetStore:
     def save(self, name, settings, preset_id=None):
         name = name.strip()
         if not name:
-            raise ValueError("Enter a name for the saved setup.")
+            raise ValueError("Enter a name for the saved configuration.")
         validate_settings(settings)
         preset_id = preset_id or uuid.uuid4().hex
         if len(preset_id) != 32 or any(c not in "0123456789abcdef" for c in preset_id):

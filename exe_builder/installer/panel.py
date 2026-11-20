@@ -112,7 +112,7 @@ class InstallerPanel(QWidget):
         saved = QWidget()
         QVBoxLayout(saved)
         self.preset_dropdown = QComboBox()
-        self.preset_dropdown.setAccessibleName("Installer saved setups")
+        self.preset_dropdown.setAccessibleName("Installer saved configurations")
         self.preset_dropdown.setFixedHeight(28)
         self.preset_dropdown.setMinimumWidth(0)
         self.preset_dropdown.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -124,7 +124,7 @@ class InstallerPanel(QWidget):
         self.preset_dropdown.view().setMinimumWidth(320)
         side.insertWidget(side.indexOf(self.nav), self.preset_dropdown)
         self.build_preset_dropdown = QComboBox()
-        self.build_preset_dropdown.setAccessibleName("Installer saved setups on Build page")
+        self.build_preset_dropdown.setAccessibleName("Installer saved configurations on Build page")
         self.build_preset_dropdown.setModel(self.preset_dropdown.model())
         self.build_preset_dropdown.setFont(self.preset_dropdown.font())
         self.build_preset_dropdown.setStyleSheet(self.preset_dropdown.styleSheet())
@@ -133,7 +133,7 @@ class InstallerPanel(QWidget):
         self.build_preset_dropdown.setFixedHeight(28)
         self.build_preset_dropdown.view().setMinimumWidth(320)
         self.delete_setup_button = QPushButton("Delete")
-        self.delete_setup_button.setAccessibleName("Delete saved installer setups")
+        self.delete_setup_button.setAccessibleName("Delete saved installer configurations")
         self.delete_setup_button.setFont(QFont("Rubik", 12, QFont.Bold))
         self.delete_setup_button.setFixedSize(110, 28)
         self.delete_setup_button.setStyleSheet(button_base() + "QPushButton { padding: 0px 9px; }")
@@ -167,11 +167,11 @@ class InstallerPanel(QWidget):
         self.compiler_page = CompilerSettingsPage(defer_validation=True)
         self.finish_page = FinishSetupPage(self)
         self.sections = [
-            ("Saved Setups", saved), ("Application Info", self.info_page),
+            ("Saved Configurations", saved), ("Application Info", self.info_page),
             ("Application Folder", self.folder_page), ("Application Files", self.files_page),
             ("Shortcuts", self.shortcuts_page), ("Uninstaller", self.uninstaller_page),
-            ("Documentation", self.documentation_page), ("Install Mode", self.install_mode_page),
-            ("Compiler Settings", self.compiler_page), ("Build", self.finish_page),
+            ("Documentation", self.documentation_page), ("Installation Mode", self.install_mode_page),
+            ("Compiler Settings", self.compiler_page), ("Build Installer", self.finish_page),
         ]
         self.frames, self.statuses, self.continue_buttons = [], [], []
         for index, (name, content) in enumerate(self.sections):
@@ -229,7 +229,7 @@ class InstallerPanel(QWidget):
             self.frames.append(frame)
             self.statuses.append(status)
             if index < 9:
-                button = QPushButton("Continue" if index else "Load Setup and Continue")
+                button = QPushButton("Continue" if index else "Load Configuration and Continue")
                 button.setFont(QFont("Rubik", 12, QFont.Bold))
                 button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
                 button.clicked.connect(lambda checked=False, index=index: self.advance(index))
@@ -336,7 +336,7 @@ class InstallerPanel(QWidget):
         try:
             self._update_installer_state(active_preset_id=self.active_preset_id)
         except OSError as error:
-            self.preset_warning.setText(f"Could not remember saved setup: {error}")
+            self.preset_warning.setText(f"Could not remember saved configuration: {error}")
             self.preset_warning.show()
 
     def restore_active_setup(self):
@@ -353,7 +353,7 @@ class InstallerPanel(QWidget):
         self.preset_dropdown.setCurrentIndex(0)
         self.sync_preset_selection(self.preset_dropdown, 0)
         self.save_active_setup()
-        self.preset_warning.setText("The previously open saved setup could not be found or read. Started a new setup.")
+        self.preset_warning.setText("The previously open saved configuration could not be found or read. Started a new configuration.")
         self.preset_warning.show()
 
     def settings_changed(self, *_):
@@ -386,7 +386,7 @@ class InstallerPanel(QWidget):
         # Keep the version line in place while rechecking the same interpreter.
         if config.build_python != self._displayed_build_python:
             self._displayed_build_python = config.build_python
-            self.compiler_page.python_label.setText("Build Python: " + (config.build_python or
+            self.compiler_page.python_label.setText("Python interpreter used for builds: " + (config.build_python or
                 "select an interpreter here in Compiler Settings."))
         self.validation.request(config, self.compiler_page.needs_password(),
                                 self.finish_page.output, purpose)
@@ -406,7 +406,7 @@ class InstallerPanel(QWidget):
         # so toggling the password option does not shift the form.
         if not self.compiler_page.needs_password():
             self.compiler_page.python_label.setText(
-                "Build Python: " + (result.config.build_python or "not selected")
+                "Python interpreter used for builds: " + (result.config.build_python or "not selected")
                 + (" (Python " + result.python_version + ")" if result.python_version else ""))
         if self.nav.currentRow() == 9 and not self.finish_page.busy:
             self.finish_page.summary.setPlainText(self.finish_page.summary_text(result.config))
@@ -439,8 +439,17 @@ class InstallerPanel(QWidget):
             style = f"QFrame#installerSection{i} {{ border: 2px solid {qcolor_name(color)}; border-radius: 6px; }}"
             if self.frames[i].styleSheet() != style:
                 self.frames[i].setStyleSheet(style)
-            text = error if available and error else f"{name} ready" if available else "Complete the earlier tabs to continue."
-            if self._validation_pending and available and i == self.nav.currentRow():
+            text = error if available and error else f"{name.capitalize()} complete" if available else "Complete the earlier pages to continue."
+            if i == 9 and available:
+                if busy:
+                    text = "Build in progress"
+                elif self.finish_page.outcome:
+                    text = {"success": "Installer built", "failure": "Build failed",
+                            "cancelled": "Build cancelled"}[self.finish_page.outcome]
+                elif not error:
+                    text = ("Use Build Both to build the application and installer"
+                            if self.files_page.use_combined_build.isChecked() else "Ready to build")
+            if self._validation_pending and available and (i == 9 or i == self.nav.currentRow()):
                 text = PENDING
             if self.statuses[i].text() != text:
                 self.statuses[i].setText(text)
@@ -469,8 +478,8 @@ class InstallerPanel(QWidget):
         status = self.finish_page.status
         text = self._build_error or "Ready to build installer."
         if not self._build_error and self.files_page.use_combined_build.isChecked():
-            text = ("Application source is set to Build Both. To build only the installer here, "
-                    "click Use Existing EXE and choose your application EXE.")
+            text = ("The application will be created using 'Build Both'. To package an existing application instead, "
+                    "click 'Use Existing EXE' and select its EXE file.")
         color = (Colors.MUTED_BORDER if self._validation_pending else
                  Colors.ERROR if self._build_error else Colors.SUCCESS)
         style = f"color: {qcolor_name(color)};"
@@ -527,7 +536,7 @@ class InstallerPanel(QWidget):
         combined = getattr(workflow, "combined", None)
         self.host.building = busy or getattr(combined, "active", False) is True
         self.host._apply_build_mode_button_state(self.host.build_mode)
-        self.finish_page.build_button.setText("Cancel Build" if busy else "Build Setup")
+        self.finish_page.build_button.setText("Cancel Build" if busy else "Build Installer")
         self._render_validation()
         if not busy and getattr(self.host, "_installer_close_pending", False):
             self.host.close()
@@ -564,10 +573,10 @@ class InstallerPanel(QWidget):
     def confirm_delete_setup(self, name, all_setups=False):
         dialog = QMessageBox(self)
         dialog.setOption(QMessageBox.Option.DontUseNativeDialog, True)
-        dialog.setWindowTitle("Delete All Saved Setups" if all_setups else "Delete Saved Setup")
+        dialog.setWindowTitle("Delete All Saved Configurations" if all_setups else "Delete Saved Configuration")
         dialog.setTextFormat(Qt.TextFormat.PlainText)
-        dialog.setText("Delete all saved installer setups?" if all_setups
-                       else f"Delete this saved setup?\n\n{name}")
+        dialog.setText("Delete all saved installer configurations?" if all_setups
+                       else f"Delete this saved configuration?\n\n{name}")
         dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
         dialog.setDefaultButton(QMessageBox.StandardButton.Cancel)
         dialog.setEscapeButton(QMessageBox.StandardButton.Cancel)
@@ -585,7 +594,7 @@ class InstallerPanel(QWidget):
         try:
             self.preset_store.delete(preset_id)
         except (OSError, ValueError) as error:
-            self.preset_warning.setText(f"Could not delete saved setup: {error}")
+            self.preset_warning.setText(f"Could not delete saved configuration: {error}")
             self.preset_warning.setVisible(True)
             return
         if self.active_preset_id == preset_id:
@@ -601,15 +610,15 @@ class InstallerPanel(QWidget):
             return
         try:
             deleted, skipped = self.preset_store.delete_all()
-            message = f"Deleted {deleted} saved setup(s)."
+            message = f"Deleted {deleted} saved configuration(s)."
             if skipped:
                 message += f" Left {skipped} unreadable file(s) unchanged."
         except (OSError, ValueError) as error:
-            message = f"Could not delete all saved setups: {error}"
+            message = f"Could not delete all saved configurations: {error}"
         try:
             remaining, _ = self.preset_store.list_presets()
         except OSError as error:
-            message += f" Could not refresh saved setups: {error}"
+            message += f" Could not refresh saved configurations: {error}"
         else:
             if not any(item["id"] == self.active_preset_id for item in remaining):
                 self.active_preset_id = None
@@ -627,7 +636,7 @@ class InstallerPanel(QWidget):
             return
         from pathlib import Path
         path, _ = QFileDialog.getSaveFileName(
-            self, "Export Installer Saved Setups",
+            self, "Export Installer Saved Configurations",
             str(Path.home() / "installer_builder_saved_setups.json"), "JSON Files (*.json)")
         if not path:
             return
@@ -635,11 +644,11 @@ class InstallerPanel(QWidget):
             path += ".json"
         try:
             exported, skipped = self.preset_store.export_setups(path)
-            message = f"Exported {exported} saved setup(s)."
+            message = f"Exported {exported} saved configuration(s)."
             if skipped:
-                message += f" Skipped {skipped} unreadable setup(s)."
+                message += f" Skipped {skipped} unreadable configuration(s)."
         except (OSError, ValueError) as error:
-            message = f"Could not export saved setups: {error}"
+            message = f"Could not export saved configurations: {error}"
         self._setup_backup_status(message)
 
     def import_setups(self, path=None):
@@ -647,15 +656,15 @@ class InstallerPanel(QWidget):
             return
         if path is None:
             path, _ = QFileDialog.getOpenFileName(
-                self, "Import Installer Saved Setups", "", "JSON Files (*.json)")
+                self, "Import Installer Saved Configurations", "", "JSON Files (*.json)")
         if not path:
             return
         selected_id = self.preset_dropdown.currentData()
         try:
             added, skipped = self.preset_store.import_setups(path)
-            message = f"Imported {added} saved setup(s); skipped {skipped} duplicate(s)."
+            message = f"Imported {added} saved configuration(s); skipped {skipped} duplicate(s)."
         except (OSError, ValueError) as error:
-            message = f"Could not import saved setups: {error}"
+            message = f"Could not import saved configurations: {error}"
         self.refresh_presets(selected_id)
         self._setup_backup_status(message)
 
@@ -663,15 +672,15 @@ class InstallerPanel(QWidget):
         previous = self.preset_dropdown.blockSignals(True)
         build_previous = self.build_preset_dropdown.blockSignals(True)
         self.preset_dropdown.clear()
-        self.preset_dropdown.addItem("New setup", None)
+        self.preset_dropdown.addItem("New configuration", None)
         try:
             presets, errors = self.preset_store.list_presets()
             for preset in presets:
                 self.preset_dropdown.addItem(preset["name"], preset["id"])
             self.preset_warning.setText(
-                f"Skipped {len(errors)} unreadable or unsupported saved setup(s)." if errors else "")
+                f"Skipped {len(errors)} unreadable or unsupported saved configuration(s)." if errors else "")
         except OSError as error:
-            self.preset_warning.setText(f"Could not read saved setups: {error}")
+            self.preset_warning.setText(f"Could not read saved configurations: {error}")
         self.preset_warning.setVisible(bool(self.preset_warning.text()))
         index = self.preset_dropdown.findData(selected_id)
         self.preset_dropdown.setCurrentIndex(max(0, index))
@@ -695,7 +704,7 @@ class InstallerPanel(QWidget):
             index = max(0, self.preset_dropdown.findData(self.active_preset_id))
             self.preset_dropdown.setCurrentIndex(index)
             self.sync_preset_selection(self.preset_dropdown, index)
-            self.preset_warning.setText(f"Could not load saved setup: {error}")
+            self.preset_warning.setText(f"Could not load saved configuration: {error}")
             self.preset_warning.setVisible(True)
             return False
         self._restoring = False

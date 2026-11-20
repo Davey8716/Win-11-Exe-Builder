@@ -20,7 +20,7 @@ class ValidationCancelled(Exception):
 
 def compiler_error(config, needs_password):
     if needs_password:
-        return "Enter a password or untick the password option."
+        return "Enter an installer password or remove the password requirement."
     if config.output_folder and not Path(config.output_folder).is_dir():
         return "Choose an existing output folder, or leave it empty for the default."
     if not windows_name(config.filename) or config.filename.lower().endswith(".exe"):
@@ -72,7 +72,7 @@ def validate_snapshot(config, needs_password, artifact, check_cancelled):
     check_cancelled()
     try:
         if needs_password:
-            raise ValueError("Enter a password on Compiler Settings or remove its password requirement.")
+            raise ValueError("Enter an installer password in Compiler Settings or remove the password requirement.")
         config.validate(collect=False)
         if errors[3]:
             raise ValueError(errors[3])

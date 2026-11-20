@@ -63,7 +63,7 @@ def validate_combined(config, password, artifact, check):
                 if len(Path(output).name) > 255:
                     raise ValueError("Installer filename is too long. Choose a shorter setup filename.")
                 if Path(output).exists() and not Path(output).is_file():
-                    raise ValueError("An installer destination is a directory. Choose another setup filename.")
+                    raise ValueError("An installer destination is a directory. Choose another installer filename.")
                 if any(path_is_within(output, target) for target in config.application_outputs):
                     raise ValueError("Save installers outside the generated application folders.")
             for parent in {str(Path(p).parent) for p in (*config.application_outputs, *config.installer_outputs)}:
@@ -176,8 +176,8 @@ class CombinedController(QWidget):
         self.results.currentRowChanged.connect(self.update_result_actions)
         layout.addWidget(self.results)
         actions = QHBoxLayout()
-        self.folder_button = QPushButton("Open Folder")
-        self.run_button = QPushButton("Run Setup")
+        self.folder_button = QPushButton("Open Output Folder")
+        self.run_button = QPushButton("Run Installer")
         for button in (self.folder_button, self.run_button):
             button.setFont(QFont("Rubik", 12, QFont.Bold))
         self.folder_button.hide()

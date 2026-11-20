@@ -12,11 +12,11 @@ class ApplicationFolderPage(QWidget):
         layout.setSpacing(6)
         heading = QLabel("Application Folder")
         layout.addWidget(heading)
-        intro = QLabel("Choose where your application will be installed on the person's computer. You'll choose the existing EXE and files to package on a later page.")
+        intro = QLabel("Choose where your application will be installed on the user's computer. You'll select the application files on the next page.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
         layout.addSpacing(6)
-        layout.addWidget(QLabel("Install location"))
+        layout.addWidget(QLabel("Installation location"))
         self.location_input = QComboBox()
         self.location_input.setFixedWidth(450)
         self.location_input.addItems(["Program Files", "Current user's application folder", "Custom location"])
@@ -24,7 +24,7 @@ class ApplicationFolderPage(QWidget):
         self.location_help = QLabel()
         self.location_help.setWordWrap(True)
         layout.addWidget(self.location_help)
-        self.custom_label = QLabel("Custom location on the recipient's computer")
+        self.custom_label = QLabel("Custom location on the user's computer")
         self.custom_input = QLineEdit()
         self.custom_input.setFixedWidth(450)
         self.custom_input.setPlaceholderText("For example: D:\\Applications")
@@ -38,7 +38,7 @@ class ApplicationFolderPage(QWidget):
         self.preview.setWordWrap(True)
         self.preview.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.preview)
-        self.allow_change = QCheckBox("Let the person installing this application choose a different folder.")
+        self.allow_change = QCheckBox("Allow the user to choose a different installation folder")
         self.allow_change.setChecked(True)
         layout.addWidget(self.allow_change)
         layout.addStretch()
@@ -62,9 +62,9 @@ class ApplicationFolderPage(QWidget):
         self.custom_label.setVisible(index == 2)
         self.custom_input.setVisible(index == 2)
         self.location_help.setText([
-            "Installs for this computer. Installing into Program Files normally needs administrator permission.",
+            "Installs in Program Files. Administrator permission is usually required.",
             "Installs for the current Windows user. This normally allows installation without administrator permission.",
-            "Enter a location on the recipient's computer. Administrator permission may be needed depending on the location.",
+            "Enter a location on the user's computer. Administrator permission may be needed depending on the location.",
         ][index])
         self.update_preview()
 
@@ -73,4 +73,4 @@ class ApplicationFolderPage(QWidget):
         base = ["C:\\Program Files", "C:\\Users\\<username>\\AppData\\Local\\Programs", self.custom_input.text().strip()][index]
         folder = self.folder_input.text().strip() or "My App"
         path = base.rstrip("\\/") + "\\" + folder if base else "Enter a custom location above."
-        self.preview.setText("Installation location example: " + path + ("\n<username> represents the person installing the application." if index == 1 else ""))
+        self.preview.setText("Example installation path: " + path + ("\n<username> represents the Windows username." if index == 1 else ""))

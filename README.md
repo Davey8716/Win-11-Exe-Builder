@@ -24,21 +24,21 @@ The modes provide controlled PySide6 workflows for selection, validation, output
 ## Installer Builder
 
 Select **Installer Builder** in the sidebar. Use its sidebar dropdown to choose
-**New setup** or load a saved setup. The Build page also has a matching saved-setup
-dropdown, **Save setup**, and **Delete** controls. Loading a saved setup opens Build
+**New configuration** or load a saved configuration. The Build Installer page also has a matching configuration
+dropdown, **Save Configuration**, and **Delete** controls. Loading a saved configuration opens Build Installer
 when its settings are ready, or the first section needing attention. Selecting
-**New setup** opens Application Info. Use **Continue** to progress through Application Info, Application
-Folder, Application Files, Shortcuts, Uninstaller, Documentation, Install Mode,
-Compiler Settings, and Build. Earlier unlocked tabs remain available for editing.
-Valid sections show green frames and readiness wording. Build Setup is enabled only
-when the complete configuration and required build tools are ready.
+**New configuration** opens Application Info. Use **Continue** to progress through Application Info, Application
+Folder, Application Files, Shortcuts, Uninstaller, Documentation, Installation Mode,
+Compiler Settings, and Build Installer. Earlier unlocked tabs remain available for editing.
+Valid sections show green frames and completion wording. Build Installer is enabled for
+standalone builds when the complete configuration and required build tools are ready.
 
 For standalone installer builds, select the application EXE manually and include
 its required supporting files and folders, including PyInstaller's `_internal`.
 
 To build the application and installer together, configure Python EXE Builder or
 C# .NET Publish, then configure Installer Builder. On Application Files, select
-**Use application from Build Both** to configure an installer before its EXE exists.
+**Use the application created by 'Build Both'** to configure an installer before its EXE exists.
 Choose **Build EXE + Installer** in the sidebar, select Python or C#, and review
 the two readiness summaries. **Configure EXE** and **Configure Installer** return
 to the corresponding settings; the sidebar returns to the combined page.
@@ -52,7 +52,7 @@ Build All first completes the application batch, then produces one installer per
 variant with distinct filenames. Completed outputs survive a later failure or cancellation.
 
 The combined page displays progress, logs and completed output paths, with Cancel,
-Open Folder and an explicit Run Setup action. It keeps the builder open and
+Open Output Folder and an explicit Run Installer action. It keeps the builder open and
 suppresses global post-build launch, shortcut, pin, minimize and close actions for
 that run. Saved installer presets are not overwritten automatically. Normal
 application builds and standalone installer builds keep their separate actions.
@@ -62,7 +62,7 @@ different build output folder so the running copy does not need to restart.
 Select the installer build interpreter directly in **Compiler Settings**. Its
 selection is independent of Python EXE Builder. On first installer use it starts
 with the current Python-mode interpreter, then remembers its own selection.
-Use **Check dependencies** to check it and **Copy install command** for a
+Use **Check Dependencies** to check it and **Copy Install Command** for a
 PowerShell command targeting that exact interpreter. Install dependencies using it:
 
 ```powershell
@@ -81,11 +81,11 @@ PyInstaller, or Inno Setup. Builds are unsigned.
 
 The installer supports documents, shortcuts, current-user and all-users installation,
 password protection, optional payload encryption, and a graphical uninstaller.
-All-users installation requests administrator permission. Run Setup is an explicit
+All-users installation requests administrator permission. Run Installer is an explicit
 action after building; cancellation preserves settings and existing setup output.
 
 Existing installer presets remain in `%LOCALAPPDATA%\EXE Setup Builder\Presets`.
-Passwords are never saved. A restored password-protected setup requires password
+Passwords are never saved. A restored password-protected configuration requires password
 re-entry or explicit removal of its password requirement before building.
 
 ---

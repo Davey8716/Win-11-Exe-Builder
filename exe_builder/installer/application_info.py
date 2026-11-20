@@ -15,12 +15,12 @@ class ApplicationInfoPage(QWidget):
 
         heading = QLabel("Application Information")
         layout.addWidget(heading)
-        description = QLabel("Enter some basic information about your application.")
+        description = QLabel("Enter the basic details of your application.")
         layout.addWidget(description)
         layout.addSpacing(16)
 
         self.name_input = self.add_field(layout, "Application name (required)")
-        self.sync_exe_name = QCheckBox("Use original EXE name")
+        self.sync_exe_name = QCheckBox("Use the application EXE filename")
         layout.addWidget(self.sync_exe_name)
         self.name_input.setToolTip(
             "This name is used in the installer, desktop shortcut, and default installation folder. "
@@ -35,8 +35,8 @@ class ApplicationInfoPage(QWidget):
         self._executable = ""
         self.sync_exe_name.toggled.connect(self.update_name_sync)
         self.version_input = self.add_field(layout, "Application version (required)")
-        self.publisher_input = self.add_field(layout, "Application publisher")
-        self.website_input = self.add_field(layout, "Application website")
+        self.publisher_input = self.add_field(layout, "Publisher (optional)")
+        self.website_input = self.add_field(layout, "Website (optional)")
         layout.addStretch()
 
     def set_executable(self, executable):

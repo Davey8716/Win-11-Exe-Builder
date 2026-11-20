@@ -71,7 +71,7 @@ class SetupConfig:
         if not windows_name(self.folder):
             raise ValueError("Enter a valid application folder name on Application Folder.")
         if not windows_name(self.filename) or self.filename.lower().endswith(".exe"):
-            raise ValueError("Enter a valid setup filename without .exe.")
+            raise ValueError("Enter a valid installer filename without .exe.")
         if not self.application_from_combined and (not Path(self.executable).is_file() or Path(self.executable).suffix.lower() != ".exe"):
             raise ValueError("Select an existing application EXE.")
         if self.location not in (0, 1, 2) or self.mode not in ("admin", "lowest"):
@@ -149,7 +149,7 @@ class SetupConfig:
         for source, _ in result.values():
             check_cancelled()
             if source.resolve() == output:
-                raise ValueError("The setup output would replace a packaged application file.")
+                raise ValueError("The installer output would replace a packaged application file.")
         return list(result.values())
 
     def manifest(self):
