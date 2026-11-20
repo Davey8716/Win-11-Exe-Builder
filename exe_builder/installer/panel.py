@@ -4,7 +4,8 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QListWidget, QPushButton, QRadioButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QListWidget, QPlainTextEdit, QProgressBar, QPushButton, QRadioButton,
+    QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
     QSizePolicy, QMessageBox, QMenu, QFileDialog,
 )
 
@@ -153,6 +154,7 @@ class InstallerPanel(QWidget):
                 lambda index, source=dropdown: self.sync_preset_selection(source, index))
             dropdown.activated.connect(self.activate_preset)
         self.preset_warning = QLabel()
+        self.preset_warning.setFont(QFont("Rubik", 11, QFont.Bold))
         side.insertWidget(side.indexOf(self.nav), self.preset_warning)
         self.preset_warning.setWordWrap(True)
         self.preset_warning.setTextFormat(Qt.PlainText)
@@ -174,6 +176,8 @@ class InstallerPanel(QWidget):
         ]
         self.frames, self.statuses, self.continue_buttons = [], [], []
         for index, (name, content) in enumerate(self.sections):
+            # Match the other build pages without changing sidebar typography.
+            content.setFont(QFont("Rubik", 11, QFont.Bold))
             self.nav.addItem(name)
             page = QWidget()
             page_layout = QVBoxLayout(page)
@@ -192,12 +196,15 @@ class InstallerPanel(QWidget):
             if content is self.compiler_page:
                 self.compiler_page.apply_compact_field_widths()
             choices = content.findChildren(QCheckBox) + content.findChildren(QRadioButton)
-            for control in content.findChildren(QPushButton) + choices:
+            controls = content.findChildren(QPushButton) + choices
+            for kind in (QLineEdit, QComboBox, QListWidget, QPlainTextEdit, QProgressBar):
+                controls.extend(content.findChildren(kind))
+            for control in controls:
                 if not control.testAttribute(Qt.WA_SetFont):
                     control.setFont(QFont("Rubik", 11, QFont.Bold))
             for label in content.findChildren(QLabel):
                 if not label.testAttribute(Qt.WA_SetFont):
-                    label.setFont(QFont("Rubik", 11))
+                    label.setFont(QFont("Rubik", 11, QFont.Bold))
                 label.setWordWrap(True)
                 label.setTextFormat(Qt.PlainText)
                 label.setMinimumWidth(0)
@@ -239,7 +246,11 @@ class InstallerPanel(QWidget):
             scroll.setWidget(page)
             self.pages.addWidget(scroll)
         self.nav.item(0).setHidden(True)
-        self.finish_page.build_button.setFont(QFont("Rubik", 12, QFont.Bold))
+        for control in (
+            self.finish_page.build_button, self.finish_page.run_button,
+            self.finish_page.folder_button, self.finish_page.status,
+        ):
+            control.setFont(QFont("Rubik", 12, QFont.Bold))
 
         self.info_page.name_input.textChanged.connect(self.folder_page.set_application_name)
         self.info_page.name_input.textChanged.connect(self.shortcuts_page.set_application_name)
