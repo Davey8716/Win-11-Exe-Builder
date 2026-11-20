@@ -177,7 +177,7 @@ class InstallerPanel(QWidget):
             ("Documentation", self.documentation_page), ("Installation Mode", self.install_mode_page),
             ("Compiler Settings", self.compiler_page), ("Build Installer", self.finish_page),
         ]
-        self.frames, self.statuses, self.continue_buttons = [], [], []
+        self.frames, self.continue_buttons = [], []
         for index, (name, content) in enumerate(self.sections):
             # Match the other build pages without changing sidebar typography.
             content.setFont(QFont("Rubik", 11, QFont.Bold))
@@ -191,7 +191,8 @@ class InstallerPanel(QWidget):
             frame = QFrame()
             frame.setObjectName(f"installerSection{index}")
             frame_layout = QVBoxLayout(frame)
-            frame_layout.setContentsMargins(8, 8, 8, 8)
+            frame_layout.setContentsMargins(4, 4, 4, 4)
+            frame.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
             # Source pages used fixed widths appropriate to a separate window.
             for field in content.findChildren(QLineEdit) + content.findChildren(QComboBox):
                 field.setMinimumWidth(0)
@@ -227,23 +228,25 @@ class InstallerPanel(QWidget):
             first = content.layout().itemAt(0)
             if first and isinstance(first.widget(), QLabel):
                 first.widget().setFont(QFont("Rubik", 14, QFont.Bold))
-            content.layout().setContentsMargins(10, 10, 10, 10)
+            content_layout = content.layout()
+            content_layout.setContentsMargins(6, 6, 6, 6)
+            # Spare height belongs below the form, outside its readiness border.
+            while content_layout.count():
+                last = content_layout.itemAt(content_layout.count() - 1)
+                if last.spacerItem() is None:
+                    break
+                content_layout.takeAt(content_layout.count() - 1)
             frame_layout.addWidget(content)
-            status = QLabel()
-            status.setFont(QFont("Rubik", 12, QFont.Bold))
-            status.setWordWrap(True)
-            status.setTextFormat(Qt.PlainText)
-            frame_layout.addWidget(status)
-            page_layout.addWidget(frame, 1)
+            page_layout.addWidget(frame)
             self.frames.append(frame)
-            self.statuses.append(status)
             if index < 9:
                 button = QPushButton("Continue" if index else "Load Configuration and Continue")
                 button.setFont(QFont("Rubik", 12, QFont.Bold))
                 button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
                 button.clicked.connect(lambda checked=False, index=index: self.advance(index))
-                page_layout.addWidget(button, alignment=Qt.AlignRight)
+                page_layout.addWidget(button, alignment=Qt.AlignLeft | Qt.AlignTop)
                 self.continue_buttons.append(button)
+            page_layout.addStretch()
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
             scroll.setWidget(page)
@@ -441,23 +444,6 @@ class InstallerPanel(QWidget):
             style = f"QFrame#installerSection{i} {{ border: 2px solid {qcolor_name(color)}; border-radius: 6px; }}"
             if self.frames[i].styleSheet() != style:
                 self.frames[i].setStyleSheet(style)
-            text = error if available and error else f"{name.capitalize()} complete" if available else "Complete the earlier pages to continue."
-            if i == 9 and available:
-                if busy:
-                    text = "Build in progress"
-                elif self.finish_page.outcome:
-                    text = {"success": "Installer built", "failure": "Build failed",
-                            "cancelled": "Build cancelled"}[self.finish_page.outcome]
-                elif not error:
-                    text = ("Use Build Both to build the application and installer"
-                            if self.files_page.use_combined_build.isChecked() else "")
-            if self._validation_pending and available and (i == 9 or i == self.nav.currentRow()):
-                text = PENDING
-            if self.statuses[i].text() != text:
-                self.statuses[i].setText(text)
-            style = f"color: {qcolor_name(color) if available else '#aaaaaa'};"
-            if self.statuses[i].styleSheet() != style:
-                self.statuses[i].setStyleSheet(style)
             item = self.nav.item(i)
             can_navigate = self._can_navigate(i)
             text_color = Colors.WHITE if can_navigate else Colors.BUILD_DISABLED_TEXT

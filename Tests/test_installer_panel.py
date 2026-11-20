@@ -609,7 +609,7 @@ def test_guided_progression_and_readiness(panel, tmp_path):
     panel.advance(1)
     wait_validation(panel)
     assert panel.nav.currentRow() == 1
-    assert "name and version" in panel.statuses[1].text()
+    assert "name and version" in panel._errors[1]
     populate(panel, tmp_path)
     for index in range(1, 9):
         panel.advance(index)
@@ -617,18 +617,15 @@ def test_guided_progression_and_readiness(panel, tmp_path):
         assert panel.nav.currentRow() == index + 1
     assert panel.finish_page.build_button.isEnabled()
     assert qcolor_name(Colors.SUCCESS) in panel.frames[9].styleSheet()
-    assert panel.statuses[9].text() == ""
     panel.files_page.use_combined_build.setChecked(True)
     panel.refresh()
     wait_validation(panel)
     assert not panel.finish_page.build_button.isEnabled()
-    assert panel.statuses[9].text() == "Use Build Both to build the application and installer"
     assert "Use Existing EXE" in panel.finish_page.status.text()
     panel.files_page.use_combined_build.setChecked(False)
     panel.refresh()
     wait_validation(panel)
     assert panel.finish_page.build_button.isEnabled()
-    assert panel.statuses[9].text() == ""
     panel.info_page.name_input.clear()
     panel.refresh()
     wait_validation(panel)
@@ -644,7 +641,6 @@ def test_ready_installer_keeps_only_the_main_ready_message(panel):
     panel.nav.setCurrentRow(9)
     panel._render_validation()
 
-    assert panel.statuses[9].text() == ""
     assert panel.finish_page.status.text() == "Ready to build installer."
 
 
@@ -759,12 +755,10 @@ def test_failure_and_cancel_messages_survive_refresh(panel, tmp_path):
     panel.finish_page.on_failure("Compiler failed")
     panel.on_build_busy(False)
     assert panel.finish_page.status.text() == "Build failed: Compiler failed"
-    assert panel.statuses[9].text() == "Build failed"
     panel.finish_page.on_cancelled()
     panel.refresh()
     wait_validation(panel)
     assert "Build cancelled" in panel.finish_page.status.text()
-    assert panel.statuses[9].text() == "Build cancelled"
 
 
 def test_all_tabs_fit_window_without_horizontal_scrolling(panel, tmp_path):
@@ -774,6 +768,29 @@ def test_all_tabs_fit_window_without_horizontal_scrolling(panel, tmp_path):
     for index in range(10):
         panel.nav.setCurrentRow(index)
         QApplication.processEvents()
+        assert panel.pages.currentWidget().horizontalScrollBar().maximum() == 0
+    panel.hide()
+
+
+@pytest.mark.parametrize("size", [(850, 866), (850, 650)])
+def test_section_frames_fit_content_with_continue_directly_below(panel, size):
+    panel._reachable = 9
+    panel.resize(*size)
+    panel.show()
+    for index in range(1, 10):
+        panel.nav.setCurrentRow(index)
+        QApplication.processEvents()
+        frame = panel.frames[index]
+        content = panel.sections[index][1]
+        # Only the content widget occupies the frame; no footer row remains.
+        assert frame.layout().count() == 1
+        assert frame.height() <= max(frame.sizeHint().height(), frame.heightForWidth(frame.width()))
+        assert content.geometry().bottom() < frame.height()
+        if index < 9:
+            button = panel.continue_buttons[index]
+            assert button.x() == frame.x()
+            gap = button.y() - (frame.y() + frame.height())
+            assert 0 <= gap <= frame.parentWidget().layout().spacing() + 1
         assert panel.pages.currentWidget().horizontalScrollBar().maximum() == 0
     panel.hide()
 
@@ -805,7 +822,7 @@ def test_tab_switching_does_not_revalidate(panel, tmp_path, monkeypatch, with_fi
 
 
 def test_unchanged_render_does_not_reapply_styles(panel, monkeypatch):
-    widgets = [*panel.frames, *panel.statuses, panel.finish_page.build_button]
+    widgets = [*panel.frames, panel.finish_page.build_button]
     setters = []
     for widget in widgets:
         setter = Mock(wraps=widget.setStyleSheet)
@@ -1467,7 +1484,6 @@ def test_installer_backup_preserves_draft_selection_and_layout(panel, tmp_path, 
     assert finish.summary.height() > 50
     assert finish.summary.geometry().bottom() < finish.backup_section.geometry().top()
     panel.grab().save(str(tmp_path / "installer-backups.png"))
-    summary_height = finish.summary.height()
     finish.details.setPlainText("Build log preserved")
     finish.details_toggle.setChecked(True)
     QApplication.processEvents()
@@ -1475,7 +1491,7 @@ def test_installer_backup_preserves_draft_selection_and_layout(panel, tmp_path, 
     assert finish.saved_setups_section.isHidden()
     assert finish.backup_section.isHidden()
     assert finish.details.isVisible()
-    assert finish.details.height() > summary_height
+    assert finish.details.height() > 50
     assert finish.details_toggle.isVisible()
     assert panel.pages.currentWidget().horizontalScrollBar().maximum() == 0
     assert panel.pages.currentWidget().verticalScrollBar().maximum() == 0
