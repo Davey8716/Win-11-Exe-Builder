@@ -1330,10 +1330,28 @@ def test_installer_backup_preserves_draft_selection_and_layout(panel, tmp_path, 
     assert finish.summary.height() > 50
     assert finish.summary.geometry().bottom() < finish.backup_section.geometry().top()
     panel.grab().save(str(tmp_path / "installer-backups.png"))
+    summary_height = finish.summary.height()
+    finish.details.setPlainText("Build log preserved")
     finish.details_toggle.setChecked(True)
+    QApplication.processEvents()
     assert finish.summary.isHidden()
+    assert finish.saved_setups_section.isHidden()
+    assert finish.backup_section.isHidden()
     assert finish.details.isVisible()
+    assert finish.details.height() > summary_height
+    assert finish.details_toggle.isVisible()
+    assert panel.pages.currentWidget().horizontalScrollBar().maximum() == 0
+    assert panel.pages.currentWidget().verticalScrollBar().maximum() == 0
     finish.details_toggle.setChecked(False)
+    QApplication.processEvents()
+    assert finish.summary.isVisible()
+    assert finish.saved_setups_section.isVisible()
+    assert finish.backup_section.isVisible()
+    assert finish.details.isHidden()
+    assert finish.details.toPlainText() == "Build log preserved"
+    assert capture_settings(panel) == before
+    assert panel.build_preset_dropdown.currentData() == preset['id']
+    assert panel.preset_store.load(preset['id'])
     panel.hide()
 
 

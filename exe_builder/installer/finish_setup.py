@@ -159,6 +159,8 @@ class FinishSetupPage(QWidget):
 
     def show_build_details(self, visible):
         self.summary.setVisible(not visible)
+        self.saved_setups_section.setVisible(not visible)
+        self.backup_section.setVisible(not visible)
         self.details.setVisible(visible)
 
     @property
