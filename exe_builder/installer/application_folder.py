@@ -1,5 +1,5 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QLabel, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 
 class ApplicationFolderPage(QWidget):
@@ -29,11 +29,11 @@ class ApplicationFolderPage(QWidget):
         self.custom_input.setFixedWidth(450)
         self.custom_input.setPlaceholderText("For example: D:\\Applications")
         layout.addWidget(self.custom_label)
-        layout.addWidget(self.custom_input)
+        self.custom_change = self.add_change_field(layout, self.custom_input, "Custom location")
         layout.addWidget(QLabel("Application folder name"))
         self.folder_input = QLineEdit()
         self.folder_input.setFixedWidth(450)
-        layout.addWidget(self.folder_input)
+        self.add_change_field(layout, self.folder_input, "Application folder name", folder_name=True)
         self.preview = QLabel()
         self.preview.setWordWrap(True)
         self.preview.setTextFormat(Qt.TextFormat.PlainText)
@@ -50,6 +50,23 @@ class ApplicationFolderPage(QWidget):
         self.location_input.currentIndexChanged.connect(self.update_location)
         self.update_location()
 
+    def add_change_field(self, layout, field, title, folder_name=False):
+        field.setReadOnly(True)
+        row = QHBoxLayout()
+        row.addWidget(field)
+        change = QPushButton("Change...")
+        def edit():
+            text, accepted = QInputDialog.getText(self, title, title, text=field.text())
+            if accepted:
+                if folder_name:
+                    self.folder_edited = True
+                field.setText(text)
+        change.clicked.connect(edit)
+        row.addWidget(change)
+        row.addStretch()
+        layout.addLayout(row)
+        return change
+
     def mark_folder_edited(self, text):
         self.folder_edited = True
 
@@ -61,10 +78,11 @@ class ApplicationFolderPage(QWidget):
         index = self.location_input.currentIndex()
         self.custom_label.setVisible(index == 2)
         self.custom_input.setVisible(index == 2)
+        self.custom_change.setVisible(index == 2)
         self.location_help.setText([
             "Installs in Program Files. Administrator permission is usually required.",
             "Installs for the current Windows user. This normally allows installation without administrator permission.",
-            "Enter a location on the user's computer. Administrator permission may be needed depending on the location.",
+            "Choose Change to enter a location on the user's computer. Administrator permission may be needed depending on the location.",
         ][index])
         self.update_preview()
 

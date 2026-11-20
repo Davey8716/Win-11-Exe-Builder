@@ -34,6 +34,7 @@ class ApplicationDocumentationPage(QWidget):
         layout.addWidget(label)
         row = QHBoxLayout()
         field = QLineEdit()
+        field.setReadOnly(True)
         format_help = "Use a plain text (.txt) or Rich Text Format (.rtf) document."
         field.setToolTip(format_help)
         field.setFixedWidth(450)
@@ -45,6 +46,9 @@ class ApplicationDocumentationPage(QWidget):
         browse.setToolTip(format_help)
         browse.clicked.connect(lambda: self.browse_document(field, title))
         row.addWidget(browse)
+        clear = QPushButton("Clear")
+        clear.clicked.connect(field.clear)
+        row.addWidget(clear)
         row.addStretch()
         layout.addLayout(row)
         layout.addSpacing(4)

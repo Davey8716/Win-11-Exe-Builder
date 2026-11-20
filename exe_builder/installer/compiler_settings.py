@@ -213,9 +213,14 @@ class CompilerSettingsPage(QWidget):
         if trailing_widget is not None:
             row.addWidget(trailing_widget)
         if browse_action:
+            field.setReadOnly(True)
             browse = QPushButton("Browse...")
             browse.clicked.connect(browse_action)
             row.addWidget(browse)
+            if not revert_action:
+                clear = QPushButton("Clear")
+                clear.clicked.connect(field.clear)
+                row.addWidget(clear)
         if revert_action:
             revert = QPushButton("Reset to Desktop")
             revert.setToolTip("Reset the output folder to your Desktop.")

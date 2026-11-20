@@ -29,6 +29,7 @@ class ApplicationFilesPage(QWidget):
         layout.addWidget(label)
         executable_row = QHBoxLayout()
         self.executable_input = StartAlignedLineEdit()
+        self.executable_input.setReadOnly(True)
         label.setBuddy(self.executable_input)
         self.executable_input.setPlaceholderText("Select your application's EXE")
         executable_row.addWidget(self.executable_input)
