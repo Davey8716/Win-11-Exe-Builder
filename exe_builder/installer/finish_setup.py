@@ -299,10 +299,11 @@ class FinishSetupPage(QWidget):
             self.window.active_preset_name = saved["name"]
             self.window.refresh_presets(saved["id"])
             self.window.save_active_setup()
-            self.save_status.setText(f"Saved configuration: {saved['name']}")
+            self.save_status.clear()
+            self.save_status.hide()
         except (OSError, ValueError) as error:
             self.save_status.setText(f"Could not save configuration: {error}")
-        self.save_status.setVisible(True)
+            self.save_status.setVisible(True)
 
     def build(self):
         if self.busy:
