@@ -111,6 +111,9 @@ def test_build_both_compiles_application_then_every_installer(window, tmp_path, 
     combined, events = configure(window, tmp_path, monkeypatch, mode, batch)
     window.close_after_build_enabled = True
     combined.start_or_cancel()
+    assert all(frame.isHidden() for frame in combined.configuration_cards)
+    assert not combined.details.isHidden()
+    assert combined.details.maximumHeight() > 110
     wait_for(lambda: not combined.active)
     assert combined.status.text().startswith("Complete"), combined.status.text()
     expected = 2 if batch else 1
@@ -336,3 +339,19 @@ def test_later_installer_failure_preserves_completed_outputs(window, tmp_path, m
     assert len(combined.outputs) == 1
     assert Path(combined.outputs[0]).read_bytes() == b"MZsetup"
     assert len([kind for kind, _ in events if kind == "application"]) == 2
+
+
+
+def test_combined_logs_fill_space_and_configuration_can_return(window, tmp_path, monkeypatch):
+    combined, _ = configure(window, tmp_path, monkeypatch)
+    window.show()
+    combined.show_build_logs()
+    combined.details.appendPlainText("Building application...")
+    QApplication.processEvents()
+    assert all(frame.isHidden() for frame in combined.configuration_cards)
+    assert combined.details.height() > 200
+    combined.grab().save(str(tmp_path / "combined-build-logs.png"))
+    combined.show_configuration()
+    QApplication.processEvents()
+    assert all(not frame.isHidden() for frame in combined.configuration_cards)
+    assert combined.details.isHidden()

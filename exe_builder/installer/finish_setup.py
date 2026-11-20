@@ -341,6 +341,12 @@ class FinishSetupPage(QWidget):
         )
 
     def save_setup(self):
+        if self.busy or self.window.host.building:
+            return
+        self.window.refresh_timer.stop()
+        self.window.check_sources(("save",))
+
+    def _save_checked_setup(self):
         if self.busy:
             return
         name, accepted = prompt_setup_name(

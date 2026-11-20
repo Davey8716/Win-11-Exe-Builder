@@ -95,6 +95,8 @@ class CombinedController(QWidget):
         self.validation = ValidationCoordinator(self, validator=validate_combined)
         self.validation.completed.connect(self.validated)
         self.navigation_buttons = []
+        self.configuration_cards = []
+        self._showing_build_logs = False
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
@@ -192,10 +194,9 @@ class CombinedController(QWidget):
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
         self.details.setMaximumBlockCount(2000)
-        self.details.setMaximumHeight(110)
+        self.details.setMinimumHeight(110)
         self.details.hide()
-        layout.addWidget(self.details)
-        layout.addStretch()
+        layout.addWidget(self.details, 1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -231,6 +232,7 @@ class CombinedController(QWidget):
         content.addWidget(button, alignment=Qt.AlignHCenter)
         button.setStyleSheet(button_base())
         layout.addWidget(frame)
+        self.configuration_cards.append(frame)
         return summary, status, button
 
     @property
@@ -238,10 +240,23 @@ class CombinedController(QWidget):
         return self.source.currentData()
 
     def source_changed(self):
+        self.show_configuration()
         self.context = None
         if not getattr(self.app, "_loading_state", True):
             self.app.combined_source_mode = self.mode
             self.app.state_ctrl.save_preferences()
+
+    def show_configuration(self):
+        self._showing_build_logs = False
+        for frame in self.configuration_cards:
+            frame.show()
+        self.details.hide()
+
+    def show_build_logs(self):
+        self._showing_build_logs = True
+        for frame in self.configuration_cards:
+            frame.hide()
+        self.details.show()
 
     def open_application(self):
         self.app.set_build_mode(self.mode)
@@ -260,7 +275,7 @@ class CombinedController(QWidget):
     def configuration(self):
         app, panel = self.app, self.app.installer_panel
         config = SetupConfig.from_window(panel)
-        config = replace(config, application_from_combined=True)
+        config = replace(config, application_from_combined=True, executable="", files=[])
         if self.mode == "python":
             values = app._current_build_setup()
             error = "" if app.validation_controller.inputs_are_valid() else "Configure the Python interpreter, entry script, output folder and EXE name."
@@ -362,6 +377,8 @@ class CombinedController(QWidget):
         self.update_summary(context, source)
         self.application_status.setText(error or "EXE ready to build")
         if context != self.context:
+            if self._showing_build_logs and self.phase == "result":
+                self.show_configuration()
             self.context = context
             self.checked = None
             self.pending_check = False
@@ -440,8 +457,8 @@ class CombinedController(QWidget):
             self.outputs = []
             self.results.clear()
             self.details.clear()
-            self.results.show()
-            self.details.show()
+            self.results.hide()
+            self.show_build_logs()
             self.folder_button.show()
             self.run_button.show()
             self.cancelled = False
@@ -582,6 +599,7 @@ class CombinedController(QWidget):
         item = QListWidgetItem(f"{kind}: {path}")
         item.setData(Qt.UserRole, (kind, path))
         self.results.addItem(item)
+        self.results.show()
         self.results.setCurrentItem(item)
 
     def update_result_actions(self):

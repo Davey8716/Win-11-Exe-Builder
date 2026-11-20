@@ -14,7 +14,7 @@ from exe_builder.ui.styles import Colors, qcolor_name
 
 def wait_validation(panel):
     deadline = time.perf_counter() + 10
-    while panel._validation_pending:
+    while panel._validation_pending or panel._source_pending:
         QApplication.processEvents()
         if time.perf_counter() > deadline:
             pytest.fail("Installer validation did not finish")
@@ -36,6 +36,8 @@ def panel(tmp_path):
     yield widget
     widget.refresh_timer.stop()
     widget.validation.stop()
+    widget.source_timer.stop()
+    widget.source_audit.stop()
     widget.deleteLater()
     app.processEvents()
 
@@ -45,6 +47,7 @@ def test_save_button_tracks_saved_settings(panel, monkeypatch, tmp_path):
     monkeypatch.setattr("exe_builder.installer.finish_setup.prompt_setup_name",
                         lambda *_: ("Saved", True))
     panel.finish_page.save_setup()
+    wait_validation(panel)
     assert not panel.finish_page.save_button.isEnabled()
     panel.compiler_page.python_input.setText("C:/Other/python.exe")
     assert not panel.finish_page.save_button.isEnabled()
@@ -79,6 +82,7 @@ def test_save_button_tracks_saved_settings(panel, monkeypatch, tmp_path):
     monkeypatch.setattr("exe_builder.installer.finish_setup.prompt_setup_name",
                         lambda *_: ("Saved", False))
     panel.finish_page.save_setup()
+    wait_validation(panel)
     assert panel.finish_page.save_button.isEnabled()
     monkeypatch.setattr("exe_builder.installer.finish_setup.prompt_setup_name",
                         lambda *_: ("Saved", True))
@@ -88,6 +92,7 @@ def test_save_button_tracks_saved_settings(panel, monkeypatch, tmp_path):
         raise OSError("write blocked")
     monkeypatch.setattr(panel.preset_store, "save", fail_save)
     panel.finish_page.save_setup()
+    wait_validation(panel)
     assert panel.finish_page.save_button.isEnabled()
     assert "write blocked" in panel.finish_page.save_status.text()
     panel.host.building = True
@@ -110,6 +115,7 @@ def test_save_setup_remembers_selection_and_preserves_interpreter(panel, monkeyp
     monkeypatch.setattr("exe_builder.installer.finish_setup.prompt_setup_name",
                         lambda *_: ("Remember me", True))
     panel.finish_page.save_setup()
+    wait_validation(panel)
     state = panel._read_installer_state()
     assert state["active_preset_id"] == panel.active_preset_id
     assert panel.active_preset_id is not None
@@ -779,8 +785,9 @@ def test_dependencies_and_missing_supporting_files_block_build(panel, tmp_path, 
     panel.files_page.add_paths([str(tmp_path / "missing.dll")], "file")
     panel.refresh()
     wait_validation(panel)
-    assert panel._errors[3]
-    assert not panel.finish_page.build_button.isEnabled()
+    assert not panel._errors[3]
+    assert panel.files_page.selected_entries() == []
+    assert panel.preset_warning.text() == ""
     panel.files_page.files_list.clear()
     def missing_dependencies(python):
         raise ValueError("Install PyInstaller, cryptography in the selected Python.")
@@ -1481,7 +1488,9 @@ def test_saved_setup_opens_first_invalid_page(panel, tmp_path, source):
     getattr(panel, source).activated.emit(1)
     wait_validation(panel)
     assert panel.nav.currentRow() == panel.pages.currentIndex() == 3
-    assert panel.active_preset_id == preset["id"]
+    assert panel.active_preset_id is None
+    assert panel.files_page.executable_input.text() == ""
+    assert panel.preset_store.list_presets()[0] == []
     assert not panel.finish_page.build_button.isEnabled()
 
 
@@ -1722,3 +1731,129 @@ def test_installer_backup_io_errors_and_partial_delete(panel, tmp_path, monkeypa
     assert 'Deleted 1' in panel.finish_page.save_status.text()
     assert 'Locked' in panel.finish_page.save_status.text()
     assert corrupt.exists()
+
+
+@pytest.mark.parametrize("kind", ["exe", "file", "folder"])
+def test_missing_source_deletes_preset_and_preserves_valid_settings(panel, tmp_path, kind):
+    exe = tmp_path / "app.exe"
+    exe.touch()
+    extra = tmp_path / "extra.txt"
+    extra.touch()
+    folder = tmp_path / "assets"
+    folder.mkdir()
+    panel.files_page.executable_input.setText(str(exe))
+    panel.files_page.add_paths([str(extra)], "file")
+    panel.files_page.add_paths([str(folder)], "folder")
+    panel.info_page.publisher_input.setText("Keep publisher")
+    saved = panel.preset_store.save("Sources", capture_settings(panel))
+    panel.refresh_presets(saved["id"])
+    panel.active_preset_id = saved["id"]
+    panel.active_preset_name = saved["name"]
+    target = {"exe": exe, "file": extra, "folder": folder}[kind]
+    target.rmdir() if kind == "folder" else target.unlink()
+    panel.refresh()
+    wait_validation(panel)
+    assert panel.preset_store.list_presets()[0] == []
+    assert panel.active_preset_id is None
+    assert panel.preset_dropdown.currentData() is None
+    assert panel.build_preset_dropdown.currentData() is None
+    assert panel._read_installer_state()["active_preset_id"] is None
+    assert panel.info_page.publisher_input.text() == "Keep publisher"
+    assert panel.files_page.executable_input.text() == ("" if kind == "exe" else str(exe))
+    assert all(path != str(target) for _, path in panel.files_page.selected_entries())
+    assert panel.preset_warning.text() == ""
+    assert panel.preset_warning.isHidden()
+
+
+def test_source_replacement_and_stale_audit_preserve_preset(panel, tmp_path):
+    from exe_builder.installer.source_paths import audit_sources
+    old = tmp_path / "old.exe"
+    old.touch()
+    new = tmp_path / "new.exe"
+    new.touch()
+    panel.files_page.executable_input.setText(str(old))
+    saved = panel.preset_store.save("Keep", capture_settings(panel))
+    panel.refresh_presets(saved["id"])
+    snapshot = capture_settings(panel, normalize=False)
+    old.unlink()
+    result = audit_sources((snapshot, str(panel.preset_store.root)), False, None, lambda: None)
+    panel.files_page.executable_input.setText(str(new))
+    panel._sources_checked(None, result)
+    assert panel.files_page.executable_input.text() == str(new)
+    assert panel.preset_store.load(saved["id"])
+    old.touch()
+    panel.refresh()
+    wait_validation(panel)
+    assert panel.preset_store.load(saved["id"])
+
+
+def test_missing_source_delete_failure_is_reported(panel, tmp_path, monkeypatch):
+    path = tmp_path / "gone.exe"
+    panel.files_page.executable_input.setText(str(path))
+    saved = panel.preset_store.save("Blocked", capture_settings(panel))
+    panel.active_preset_id = saved["id"]
+    monkeypatch.setattr(panel.preset_store, "delete", Mock(side_effect=PermissionError("Access denied")))
+    panel.refresh()
+    wait_validation(panel)
+    assert panel.preset_store.load(saved["id"])
+    assert panel.active_preset_id == saved["id"]
+    assert panel.files_page.executable_input.text() == ""
+    assert "could not delete" in panel.preset_warning.text()
+    assert "Access denied" in panel.preset_warning.text()
+
+
+def test_save_with_missing_source_does_not_prompt_or_save(panel, tmp_path, monkeypatch):
+    prompt = Mock()
+    monkeypatch.setattr("exe_builder.installer.finish_setup.prompt_setup_name", prompt)
+    panel.files_page.add_paths([str(tmp_path / "missing")], "file")
+    panel.finish_page.save_setup()
+    wait_validation(panel)
+    prompt.assert_not_called()
+    assert panel.preset_store.list_presets()[0] == []
+    assert panel.files_page.selected_entries() == []
+    assert "Could not save" in panel.finish_page.save_status.text()
+
+
+def test_source_cleanup_is_deferred_during_build(panel, tmp_path):
+    panel.files_page.executable_input.setText(str(tmp_path / "gone.exe"))
+    saved = panel.preset_store.save("Building", capture_settings(panel))
+    panel.host.building = True
+    panel.check_sources()
+    assert panel.preset_store.load(saved["id"])
+    assert panel.files_page.executable_input.text()
+    panel.host.building = False
+    panel.refresh()
+    wait_validation(panel)
+    assert panel.preset_store.list_presets()[0] == []
+
+
+
+def test_source_permission_error_does_not_delete_preset(panel, tmp_path, monkeypatch):
+    from exe_builder.installer import source_paths
+    source = tmp_path / "protected.exe"
+    source.touch()
+    panel.files_page.executable_input.setText(str(source))
+    saved = panel.preset_store.save("Protected", capture_settings(panel))
+    real_stat = Path.stat
+    def stat(path, *args, **kwargs):
+        if path == source:
+            raise PermissionError("Access denied")
+        return real_stat(path, *args, **kwargs)
+    monkeypatch.setattr(source_paths.Path, "stat", stat)
+    panel.refresh()
+    wait_validation(panel)
+    assert panel.preset_store.load(saved["id"])
+    assert panel.files_page.executable_input.text() == str(source)
+    assert "Could not check source" in panel.preset_warning.text()
+
+
+def test_periodic_source_check_removes_inactive_entry(panel, tmp_path):
+    settings = capture_settings(panel)
+    settings["files"] = [["folder", str(tmp_path / "gone")]]
+    panel.preset_store.save("Inactive", settings)
+    panel.show()
+    panel._poll_sources()
+    wait_validation(panel)
+    assert panel.preset_store.list_presets()[0] == []
+    assert panel.preset_warning.text() == ""
+    panel.hide()

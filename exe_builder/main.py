@@ -170,23 +170,22 @@ SAVED_SETUP_DELETE_MENU_STYLE = f"""
     }}
 """
 
-mutex = ctypes.windll.kernel32.CreateMutexW(
-    None,
-    wintypes.BOOL(True),
-    "EXEBUILDER_MUTEX"
-)
-
-# ERROR_ALREADY_EXISTS means another instance is running
-if ctypes.GetLastError() == 183:
+def activate_existing_instance():
+    """Claim the launch lock only for a real application launch, never imports."""
+    global mutex
+    mutex = ctypes.windll.kernel32.CreateMutexW(
+        None, wintypes.BOOL(True), "EXEBUILDER_MUTEX")
+    if ctypes.GetLastError() != 183:
+        return False
     event = ctypes.windll.kernel32.OpenEventW(
-        0x00100002,
-        False,
-        "EXEBUILDER_ACTIVATE_EVENT"
-    )
-
+        0x00100002, False, "EXEBUILDER_ACTIVATE_EVENT")
     if event:
         ctypes.windll.kernel32.SetEvent(event)
-    sys.exit(0)
+        ctypes.windll.kernel32.CloseHandle(event)
+    ctypes.windll.kernel32.CloseHandle(mutex)
+    mutex = None
+    return True
+
 
 def resource_path(relative_path):
     if hasattr(sys, "_MEIPASS"):
@@ -4244,6 +4243,8 @@ class EXEBuilderApp(QWidget):
         if installer is not None:
             installer.refresh_timer.stop()
             installer.validation.stop()
+            installer.source_timer.stop()
+            installer.source_audit.stop()
         self.ui_handlers.shutdown()
         self.workflow_controller.timer.stop()
         self.workflow_controller.combined.validation.stop()
@@ -4259,6 +4260,9 @@ class EXEBuilderApp(QWidget):
 # -------------------------------------------------------------
 
 def main():
+    if activate_existing_instance():
+        return 0
+
     # ✅ FORCE valid default font (kills -1 propagation)
     font = QFont("Rubik")
     font.setPointSize(10)

@@ -19,6 +19,7 @@ from .application_documentation import ApplicationDocumentationPage
 from .setup_install_mode import SetupInstallModePage
 from .compiler_settings import CompilerSettingsPage
 from .finish_setup import FinishSetupPage, style_white_dialog
+from .source_paths import audit_sources
 from .setup_config import SetupConfig
 from .validation import PENDING, ValidationCoordinator
 from .setup_presets import PresetStore, capture_settings, restore_settings
@@ -43,6 +44,8 @@ class InstallerPanel(QWidget):
         self.validation = ValidationCoordinator(self)
         self.validation.completed.connect(self._validation_completed)
         self._build_error = "Checking installer settings..."
+        self._source_message = ""
+        self._source_pending = False
         self.python_version = ""
         self.setObjectName("installerPanel")
         self.setFont(QFont("Rubik", 11))
@@ -294,6 +297,12 @@ class InstallerPanel(QWidget):
         self._reachable = 1
         self.pages.setCurrentIndex(1)
         self.nav.setCurrentRow(1)
+        self.source_audit = ValidationCoordinator(self, validator=audit_sources)
+        self.source_audit.completed.connect(self._sources_checked)
+        self.source_timer = QTimer(self)
+        self.source_timer.setInterval(2000)
+        self.source_timer.timeout.connect(self._poll_sources)
+        self.source_timer.start()
         self.refresh()
         from exe_builder.ui.ui_diagnostics import UIDiagnostics
         self.diagnostics = UIDiagnostics.from_environment(self)
@@ -378,6 +387,9 @@ class InstallerPanel(QWidget):
 
     def settings_changed(self, *_):
         if not self._restoring:
+            if hasattr(self, "source_audit"):
+                self.source_audit.invalidate()
+                self._source_pending = False
             self.validation.invalidate()
             self._mark_validation_pending()
             self.refresh_timer.start()
@@ -397,7 +409,103 @@ class InstallerPanel(QWidget):
     def build_error(self):
         return self._build_error
 
+    def _poll_sources(self):
+        if self.isVisible() and not self._source_pending:
+            self.check_sources()
+
+    def check_sources(self, purpose=None):
+        if self._restoring or self.finish_page.busy or self.host.building:
+            return
+        self._source_pending = True
+        self.source_audit.request(
+            (capture_settings(self, normalize=False), str(self.preset_store.root)),
+            False, None, purpose)
+
+    def _sources_checked(self, purpose, result):
+        if self.finish_page.busy or self.host.building:
+            self._source_pending = False
+            return
+        if not isinstance(result, tuple):
+            self._source_pending = False
+            self._source_message = "Could not check installer source paths. Try again."
+            self.preset_warning.setText(self._source_message)
+            self.preset_warning.show()
+            self._request_validation()
+            return
+        snapshot, missing, invalid, errors = result
+        if snapshot != capture_settings(self, normalize=False):
+            self._source_pending = False
+            return
+        messages = list(errors)
+        changed = False
+        for preset, paths in invalid:
+            try:
+                current = self.preset_store.load(preset["id"])
+                if current != preset:
+                    continue
+                self.preset_store.delete(preset["id"])
+            except (OSError, ValueError) as error:
+                messages.append(f"Invalid configuration '{preset['name']}': could not delete saved entry: {error}")
+                index = self.preset_dropdown.findData(preset["id"])
+                if index >= 0:
+                    self.preset_dropdown.setItemText(index, preset["name"] + " [missing sources]")
+                continue
+            changed = True
+            if self.active_preset_id == preset["id"]:
+                self.active_preset_id = None
+                self.active_preset_name = ""
+                self._saved_preset_settings = None
+        if missing:
+            self._restoring = True
+            try:
+                field = self.files_page.executable_input
+                if field.text().strip() in missing:
+                    field.clear()
+                    self.info_page.set_executable("")
+                    self.compiler_page.set_executable("")
+                listing = self.files_page.files_list
+                for index in range(listing.count() - 1, -1, -1):
+                    if listing.item(index).data(Qt.ItemDataRole.UserRole)[1] in missing:
+                        listing.takeItem(index)
+            finally:
+                self._restoring = False
+            self.finish_page.output = None
+            self.finish_page.artifact_exists = False
+            self.finish_page.outcome = None
+        self._source_message = "\n".join(messages)
+        if changed:
+            self.refresh_presets(self.active_preset_id)
+            self.save_active_setup()
+        if self._source_message:
+            self.preset_warning.setText(self._source_message)
+            self.preset_warning.show()
+        elif missing or changed:
+            self.preset_warning.clear()
+            self.preset_warning.hide()
+        if purpose and purpose[0] == "save":
+            if missing or errors:
+                self.finish_page.save_status.setText("Could not save configuration: source paths are missing or could not be checked. Review Application Files.")
+                self.finish_page.save_status.show()
+            else:
+                self.finish_page._save_checked_setup()
+                if self._validation_pending:
+                    self._request_validation()
+        if missing:
+            validation_purpose = purpose[1] if purpose and purpose[0] == "revalidate" else None
+            if validation_purpose and validation_purpose[0] == "build":
+                validation_purpose = ("source_removed",)
+            self._request_validation(validation_purpose)
+        self._source_pending = False
+
     def refresh(self, purpose=None):
+        if self._restoring:
+            return
+        self.refresh_timer.stop()
+        self._mark_validation_pending()
+        self.check_sources(("revalidate", purpose))
+        self._request_validation(purpose)
+
+    def _request_validation(self, purpose=None):
         if self._restoring:
             return
         self.refresh_timer.stop()
@@ -433,6 +541,8 @@ class InstallerPanel(QWidget):
             self.nav.setCurrentRow(purpose[1] + 1)
         if purpose and purpose[0] == "build":
             self.finish_page.build_validated(result)
+        elif purpose and purpose[0] == "source_removed":
+            self.finish_page.status.setText(result.build_error or "Review Application Files before building.")
 
     def _render_validation(self):
         busy = self.finish_page.busy
@@ -526,6 +636,8 @@ class InstallerPanel(QWidget):
         self.host._apply_build_mode_button_state(self.host.build_mode)
         self.finish_page.build_button.setText("Cancel Build" if busy else "Build Installer")
         self._render_validation()
+        if not busy:
+            self.refresh()
         if not busy and getattr(self.host, "_installer_close_pending", False):
             self.host.close()
 
@@ -675,6 +787,8 @@ class InstallerPanel(QWidget):
                 f"Skipped {len(errors)} unreadable or unsupported saved configuration(s)." if errors else "")
         except OSError as error:
             self.preset_warning.setText(f"Could not read saved configurations: {error}")
+        if self._source_message:
+            self.preset_warning.setText(self._source_message)
         self.preset_warning.setVisible(bool(self.preset_warning.text()))
         index = self.preset_dropdown.findData(selected_id)
         self.preset_dropdown.setCurrentIndex(max(0, index))
@@ -683,6 +797,8 @@ class InstallerPanel(QWidget):
         self.sync_preset_selection(self.preset_dropdown, self.preset_dropdown.currentIndex())
 
         self.finish_page.update_actions()
+        if hasattr(self, "source_audit") and not self._source_pending:
+            self.check_sources()
 
 
     def load_selected_setup(self):
