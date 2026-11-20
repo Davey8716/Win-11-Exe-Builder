@@ -221,7 +221,7 @@ class CombinedController(QWidget):
         button.setFont(QFont("Rubik", 12, QFont.Bold))
         button.setFixedSize(*BUILD_ACTION_BUTTON_SIZE)
         for label in (summary, status):
-            label.setFont(QFont("Rubik", 11))
+            label.setFont(QFont("Rubik", 11, QFont.Bold))
             label.setWordWrap(True)
             label.setTextFormat(Qt.PlainText)
         for widget in (title, summary, status):
