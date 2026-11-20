@@ -399,7 +399,8 @@ class InstallerPanel(QWidget):
         status = self.finish_page.status
         text = self._build_error or "Ready to build installer."
         if not self._build_error and self.files_page.use_combined_build.isChecked():
-            text = "Installer configured. Use Build Both on the Build EXE + Installer page."
+            text = ("Application source is set to Build Both. To build only the installer here, "
+                    "click Use Existing EXE and choose your application EXE.")
         color = (Colors.MUTED_BORDER if self._validation_pending else
                  Colors.ERROR if self._build_error else Colors.SUCCESS)
         style = f"color: {qcolor_name(color)};"

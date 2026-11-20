@@ -1118,3 +1118,42 @@ def test_sidebar_loads_selected_saved_setup(panel, tmp_path):
     assert panel._reachable == 9
     panel.nav.setCurrentRow(9)
     assert panel.pages.currentIndex() == 9
+
+
+@pytest.mark.parametrize("existing_exe", [False, True])
+def test_build_page_can_switch_combined_setup_to_standalone(panel, tmp_path, monkeypatch, existing_exe):
+    from exe_builder.installer import finish_setup
+
+    populate(panel, tmp_path)
+    if not existing_exe:
+        panel.files_page.executable_input.clear()
+    panel.files_page.use_combined_build.setChecked(True)
+    wait_validation(panel)
+    panel.nav.setCurrentRow(9)
+    assert not panel.finish_page.build_button.isEnabled()
+    assert not panel.finish_page.standalone_button.isHidden()
+    assert "Use Existing EXE" in panel.finish_page.status.text()
+    panel.finish_page.standalone_button.click()
+    assert panel.nav.currentRow() == panel.pages.currentIndex() == 3
+    assert not panel.files_page.use_combined_build.isChecked()
+    assert panel.files_page.executable_input.isEnabled()
+    assert panel.host.build_mode == "installer"
+    wait_validation(panel)
+    if not existing_exe:
+        assert panel._errors[3]
+        assert not panel.finish_page.build_button.isEnabled()
+        panel.files_page.executable_input.setText(str(tmp_path / "App.exe"))
+        wait_validation(panel)
+    panel.nav.setCurrentRow(9)
+    assert panel.finish_page.standalone_button.isHidden()
+    assert panel.finish_page.build_button.isEnabled()
+    factory = Mock()
+    monkeypatch.setattr(finish_setup, "BuildThread", factory)
+    factory.return_value.isRunning.return_value = False
+    panel.finish_page.build_button.click()
+    wait_validation(panel)
+    factory.assert_called_once()
+    config = factory.call_args.args[0]
+    assert not config.application_from_combined
+    assert config.executable == str(tmp_path / "App.exe")
+    factory.return_value.start.assert_called_once()

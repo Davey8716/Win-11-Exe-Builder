@@ -73,6 +73,11 @@ class FinishSetupPage(QWidget):
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.status)
+        self.standalone_button = QPushButton("Use Existing EXE")
+        self.standalone_button.setToolTip("Build only the installer using an application EXE you already have.")
+        self.standalone_button.clicked.connect(self.use_existing_executable)
+        self.standalone_button.setVisible(False)
+        layout.addWidget(self.standalone_button, alignment=Qt.AlignLeft)
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setFormat("%p%")
@@ -206,6 +211,13 @@ class FinishSetupPage(QWidget):
         ]
         return "\n\n".join(title + "\n" + "\n".join(rows) for title, rows in sections)
 
+    def use_existing_executable(self):
+        if self.busy or self.window._validation_pending:
+            return
+        self.window.files_page.use_combined_build.setChecked(False)
+        self.window.nav.setCurrentRow(3)
+        self.window.files_page.executable_input.setFocus()
+
     def update_actions(self, build_error=None):
         valid = self.output is not None and self.artifact_exists
         self.run_button.setEnabled(valid and not self.busy)
@@ -213,7 +225,10 @@ class FinishSetupPage(QWidget):
         if build_error is None:
             build_error = self.window.build_error()
         ready = not self.busy and not build_error
-        if self.window.files_page.use_combined_build.isChecked():
+        combined = self.window.files_page.use_combined_build.isChecked()
+        self.standalone_button.setVisible(combined)
+        self.standalone_button.setEnabled(not self.busy and not self.window._validation_pending)
+        if combined:
             ready = False
         self.build_button.setEnabled(self.busy or ready)
         from exe_builder.ui.styles import Colors, filled_button, build_disabled_button
