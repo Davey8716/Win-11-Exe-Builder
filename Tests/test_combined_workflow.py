@@ -184,6 +184,23 @@ def test_missing_configuration_disables_build_both(window):
         assert not any("Create Installer" in button.text() for button in mode_page.findChildren(QPushButton))
 
 
+@pytest.mark.parametrize("mode", ["python", "dotnet"])
+def test_combined_summary_shows_planned_outputs_and_settings(window, tmp_path, monkeypatch, mode):
+    combined, _ = configure(window, tmp_path, monkeypatch, mode, batch=True)
+    plans = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())
+    application = combined.application_summary.text()
+    installer = combined.installer_summary.text()
+    for name, target, config in plans:
+        assert str(Path(target) / (name + ".exe")) in application
+        assert str(config.output) in installer
+    assert "Outputs (2;" in application
+    assert ("Python interpreter:" if mode == "python" else "Runtime:") in application
+    assert "Install location:" in installer
+    assert "Version: 1.2" in installer
+    assert "Newly built EXE and all files" in installer
+    assert combined.status.text() == "Ready to build the EXE, then its installer."
+
+
 def test_application_failure_never_starts_installer(window, tmp_path, monkeypatch):
     combined, events = configure(window, tmp_path, monkeypatch, fail_application=True)
     combined.start_or_cancel()

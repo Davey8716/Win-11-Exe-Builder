@@ -287,6 +287,56 @@ class CombinedController(QWidget):
             plans.append((name, str(target), replace(config.with_executable_name(name), filename=filename)))
         return plans
 
+    def update_summary(self, context, source):
+        mode, values, config, _, _ = context
+        yes_no = lambda value: "Yes" if value else "No"
+        application = [f"{'Entry script' if mode == 'python' else 'Project'}: {source or 'Not configured'}",
+                       f"Icon: {values.get('icon') or 'Default'}"]
+        if mode == "python":
+            application.extend([
+                f"Python interpreter: {values.get('interpreter') or 'Not configured'}",
+                f"Console: {'Hidden' if values.get('console_mode') == 'windowed' else 'Visible'}",
+                f"Append Python version: {yes_no(values.get('append_py_version'))}"])
+        else:
+            application.extend([f"Runtime: {values.get('runtime') or 'Not configured'}",
+                f"Self-contained: {yes_no(values.get('self_contained'))}",
+                f"Single file: {yes_no(values.get('single_file'))}",
+                f"Trim: {yes_no(values.get('trim'))}"])
+        dropdown = self.app.date_time_dropdown if mode == "python" else self.app.dotnet_date_time_dropdown
+        application.append(f"Date/time naming: {dropdown.currentText()}")
+        plans = []
+        if values.get("output") and values.get("name"):
+            try:
+                plans = self.plan_outputs(context, datetime.now())
+            except (KeyError, ValueError, OSError):
+                pass
+        application.append(f"Outputs ({len(plans)}; names previewed at current time):" if plans else "EXE output: Not configured")
+        application.extend(str(Path(target) / (name + '.exe')) for name, target, _ in plans)
+        resolved = plans[0][2] if plans else config
+        location = ("Program Files", "Current user's application folder", config.custom_location)[config.location] if config.location in (0, 1, 2) else "Not configured"
+        installer = [f"Application: {resolved.name or 'Not configured'}",
+                     f"Version: {config.version or 'Not configured'}",
+                     f"Publisher: {config.publisher or 'Not set'}",
+                     f"Install location: {location} / {resolved.folder}",
+                     f"Install mode: {'Administrator' if config.mode == 'admin' else 'Current user'}",
+                     f"Ask user: {yes_no(config.ask_mode)}",
+                     f"Allow folder changes: {yes_no(config.allow_folder_change)}",
+                     f"Desktop shortcut: {yes_no(config.shortcuts.get('desktop'))}",
+                     f"Start Menu folder: {resolved.shortcuts.get('folder') if not config.shortcuts.get('no_folder', True) else 'None'}",
+                     f"Uninstaller: {yes_no(config.uninstaller.get('enabled', True))}",
+                     f"Launch after installation: {yes_no(config.launch)}",
+                     f"License: {config.documents.get('license') or 'None'}",
+                     f"Payload: Newly built EXE and all files in its output folder",
+                     f"Installer Python: {config.build_python or 'Not configured'}",
+                     f"Password protection: {yes_no(bool(config.password))}",
+                     f"Encryption: {yes_no(config.encrypt)}",
+                     "Installer outputs:"]
+        installer.extend(str(plan[2].output) for plan in plans)
+        if not plans:
+            installer.append(str(config.output))
+        self.application_summary.setText("\n\n".join(application))
+        self.installer_summary.setText("\n\n".join(installer))
+
     def refresh(self):
         if getattr(self.app, "_loading_state", True):
             return
@@ -307,9 +357,7 @@ class CombinedController(QWidget):
             panel.initialize_interpreter()
         context, source, error = self.configuration()
         values, config = context[1], context[2]
-        destination = str(Path(values["output"]) / values["name"]) if values["output"] and values["name"] else "Not configured"
-        self.application_summary.setText(f"{source or 'No project selected'}\nEXE output: {destination}")
-        self.installer_summary.setText(f"{config.name or 'No application name'} — {config.version or 'No version'}\nInstaller: {config.output}")
+        self.update_summary(context, source)
         self.application_status.setText(error or "EXE ready to build")
         if context != self.context:
             self.context = context
@@ -331,6 +379,10 @@ class CombinedController(QWidget):
         ready = not error and self.checked == context
         self.installer_status.setText("Checking installer settings…" if self.pending_check else
                                       "Installer ready to build" if ready else self.failure or "Configure the installer.")
+        if self.phase == "idle":
+            self.status.setText("Ready to build the EXE, then its installer." if ready else
+                                "Checking build settings…" if self.pending_check else
+                                error or self.failure or "Configure the EXE and installer to begin.")
         self.start.setEnabled(ready and not busy)
         self.start.setStyleSheet(
             filled_button(Colors.SUCCESS) if self.start.isEnabled() else build_disabled_button())
