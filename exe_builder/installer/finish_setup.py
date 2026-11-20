@@ -9,7 +9,7 @@ from PySide6.QtCore import Signal, Qt, QTimer
 from PySide6.QtGui import QFont, QTextDocument
 from PySide6.QtWidgets import (
     QCheckBox, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QPlainTextEdit,
-    QProgressBar, QPushButton, QTextEdit, QVBoxLayout, QWidget,
+    QProgressBar, QPushButton, QScrollArea, QFrame, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from .build_setup import BuildThread
@@ -34,6 +34,101 @@ def prompt_setup_name(parent, text):
     return name, accepted
 
 
+class InstallerSummary(QScrollArea):
+    """Scrollable review with aligned labels and independently wrapping values."""
+
+    def __init__(self):
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setMinimumHeight(80)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setFrameShape(QFrame.NoFrame)
+        self._document = QTextDocument(self)
+        self._sections = None
+        self._scroll_position = 0
+        self.rows = []
+        self.section_headings = []
+
+    def document(self):
+        return self._document
+
+    def toPlainText(self):
+        return self._document.toPlainText()
+
+    def set_sections(self, sections, html):
+        if sections == self._sections:
+            return
+        self._sections = sections
+        self._scroll_position = self.verticalScrollBar().value()
+        self._document.setHtml(html)
+        content = QWidget()
+        content.setMinimumWidth(0)
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(5)
+        self.rows = []
+        self.section_headings = []
+        from exe_builder.ui.styles import Colors, qcolor_name
+        for title, rows in sections:
+            heading = QLabel(title)
+            heading.setFont(QFont("Rubik", 12, QFont.Bold))
+            layout.addSpacing(7)
+            layout.addWidget(heading)
+            self.section_headings.append(heading)
+            for text in rows:
+                label_html, separator, value_html = text.partition(":")
+                if not separator:
+                    label_html, value_html = "Notes", text
+                if not value_html.strip():
+                    value_html = "None selected"
+                label_doc = QTextDocument()
+                label_doc.setHtml(label_html)
+                label = QLabel(label_doc.toPlainText())
+                label.setTextFormat(Qt.PlainText)
+                label.setFixedWidth(205)
+                label.setWordWrap(True)
+                value = QLabel(value_html.strip().removeprefix("<br>"))
+                value.setTextFormat(Qt.RichText)
+                value.setWordWrap(True)
+                value.setMinimumWidth(0)
+                value.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+                value.setStyleSheet(
+                    f"QLabel {{ color: white; background-color: {qcolor_name(Colors.DISABLED_BG)}; "
+                    f"border: 1px solid {qcolor_name(Colors.BORDER_DARK)}; padding: 2px 4px; }}"
+                )
+                for widget in (label, value):
+                    widget.setFont(QFont("Rubik", 11, QFont.Bold))
+                    widget.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                    widget.setTextInteractionFlags(Qt.NoTextInteraction)
+                    widget.setFocusPolicy(Qt.NoFocus)
+                value.setMinimumHeight(value.fontMetrics().lineSpacing() * 2 + 2)
+                row = QHBoxLayout()
+                row.setContentsMargins(0, 0, 0, 0)
+                row.setSpacing(8)
+                row.addWidget(label)
+                row.addWidget(value, 1)
+                layout.addLayout(row)
+                self.rows.append((label, value))
+        layout.addStretch()
+        previous = self.takeWidget()
+        self.setWidget(content)
+        if previous is not None:
+            previous.deleteLater()
+        self._restore_scroll_position()
+        QTimer.singleShot(0, self._restore_scroll_position)
+
+    def _restore_scroll_position(self):
+        self.verticalScrollBar().setValue(self._scroll_position)
+
+    def reset_scroll(self):
+        self._scroll_position = 0
+        self._restore_scroll_position()
+
+    def setPlainText(self, text):
+        self.set_sections([("Summary unavailable", ["Details: " + escape(str(text))])], escape(str(text)))
+
+
 class FinishSetupPage(QWidget):
     busy_changed = Signal(bool)
     completed = Signal()
@@ -56,13 +151,12 @@ class FinishSetupPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(36, 24, 36, 16)
         layout.setSpacing(12)
-        heading = QLabel("Build Installer")
+        heading = QLabel("Build Summary")
         layout.addWidget(heading)
         intro = QLabel("Review your settings, then build the installer EXE. You can share it or run it to install your application.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
-        self.summary = QTextEdit()
-        self.summary.setReadOnly(True)
+        self.summary = InstallerSummary()
         layout.addWidget(self.summary, 1)
         self.status = QLabel("Ready to build.")
         self.status.setFont(QFont("Rubik", 12, QFont.Bold))
@@ -215,10 +309,10 @@ class FinishSetupPage(QWidget):
     def prepare(self, build_error=None):
         try:
             config = SetupConfig.from_window(self.window)
-            self.summary.setHtml(self.summary_html(config))
+            self.update_summary(config)
         except Exception as error:
             self.summary.setPlainText(str(error))
-        self.summary.verticalScrollBar().setValue(0)
+        self.summary.reset_scroll()
         if self.outcome is None:
             self.status.setText("Ready to build. Click Build Installer to create your installer.")
             self.progress.setRange(0, 100)
@@ -232,7 +326,7 @@ class FinishSetupPage(QWidget):
         document.setHtml(self.summary_html(config))
         return document.toPlainText()
 
-    def summary_html(self, config):
+    def summary_sections(self, config):
         # Display paths without resolving them on a potentially slow filesystem.
         from PySide6.QtCore import QStandardPaths
         output_folder = Path(config.output_folder or QStandardPaths.writableLocation(
@@ -278,9 +372,8 @@ class FinishSetupPage(QWidget):
             ("Application Files", [
                 path_row("Main executable", config.executable),
                 f"Launch after installation: {yes_no(config.launch)}",
-                "Additional files and folders:",
-                *([path_row(kind.capitalize(), path) for kind, path in config.files]
-                  or ["  None selected"]),
+                "Additional files and folders: " + ("See below" if config.files else "None selected"),
+                *[path_row(kind.capitalize(), path) for kind, path in config.files],
             ]),
             ("Application Shortcuts", [
                 f"Shortcut directly in the Start Menu: {yes_no(shortcuts['no_folder'])}",
@@ -321,6 +414,17 @@ class FinishSetupPage(QWidget):
                     and self.window.compiler_page.encrypt_preference else yes_no(config.encrypt)),
             ]),
         ]
+        return sections
+
+    def update_summary(self, config):
+        sections = self.summary_sections(config)
+        self.summary.set_sections(sections, self._summary_html(sections))
+
+    def summary_html(self, config):
+        return self._summary_html(self.summary_sections(config))
+
+    @staticmethod
+    def _summary_html(sections):
         return '<div style="color: white;">' + "".join(
             f'<p style="margin-top: 12px; margin-bottom: 6px;"><b>{escape(title)}</b></p>'
             + "".join(f'<p style="margin-top: 0px; margin-bottom: 8px;">{row}</p>' for row in rows)

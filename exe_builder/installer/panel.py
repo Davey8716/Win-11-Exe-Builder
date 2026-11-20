@@ -525,7 +525,7 @@ class InstallerPanel(QWidget):
         self.compiler_page.python_status.setText(getattr(result, "python_error", "") or (
             "" if result.python_version else "Checking dependencies…"))
         if self.nav.currentRow() == 9 and not self.finish_page.busy:
-            self.finish_page.summary.setHtml(self.finish_page.summary_html(result.config))
+            self.finish_page.update_summary(result.config)
         self.finish_page.artifact_exists = result.artifact_exists
         self.documentation_page.validation_label.setText(self._errors[6])
         self.compiler_page.validation_label.setText(self._errors[8])

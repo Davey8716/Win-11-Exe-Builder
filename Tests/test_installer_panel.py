@@ -1939,7 +1939,6 @@ def test_periodic_source_check_removes_inactive_entry(panel, tmp_path):
 def test_installer_review_colours_paths_and_keeps_notes_white(panel, tmp_path, monkeypatch, location):
     from dataclasses import replace
     from PySide6.QtGui import QColor
-    from PySide6.QtWidgets import QTextEdit
     from exe_builder.installer.setup_config import SetupConfig
 
     panel.folder_page.location_input.setCurrentIndex(location)
@@ -1955,8 +1954,12 @@ def test_installer_review_colours_paths_and_keeps_notes_white(panel, tmp_path, m
     monkeypatch.setattr(SetupConfig, "from_window", lambda _: config)
     finish = panel.finish_page
     finish.prepare()
-    assert isinstance(finish.summary, QTextEdit)
-    assert finish.summary.isReadOnly()
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QScrollArea
+    assert isinstance(finish.summary, QScrollArea)
+    assert finish.summary.horizontalScrollBarPolicy() == Qt.ScrollBarAlwaysOff
+    assert len(finish.summary.section_headings) == 8
+    assert all("background-color:" in value.styleSheet() for _, value in finish.summary.rows)
     document = finish.summary.document()
 
     def check(value, colour):
@@ -2055,3 +2058,36 @@ def test_installer_overwrite_write_failure_keeps_saved_configuration(panel, monk
     assert panel.active_preset_id == preset_id
     assert panel.finish_page.save_button.isEnabled()
     assert "write blocked" in panel.finish_page.save_status.text()
+
+
+def test_installer_summary_rows_wrap_and_preserve_scroll(panel, tmp_path):
+    from dataclasses import replace
+    from exe_builder.installer.setup_config import SetupConfig
+
+    panel.show()
+    panel.pages.setCurrentIndex(9)
+    finish = panel.finish_page
+    config = replace(SetupConfig.from_window(panel),
+                     executable="C:/" + "long-directory/" * 35 + "application.exe",
+                     password="secret-never-displayed",
+                     files=[("file", f"C:/extra/file-{index}.txt") for index in range(12)])
+    finish.update_summary(config)
+    QApplication.processEvents()
+    summary = finish.summary
+    assert summary.horizontalScrollBar().maximum() == 0
+    assert summary.verticalScrollBar().maximum() > 0
+    assert "secret-never-displayed" not in summary.toPlainText()
+    assert "Set (hidden)" in summary.toPlainText()
+    executable = next(value for label, value in summary.rows if label.text() == "Main executable")
+    assert executable.height() > executable.fontMetrics().lineSpacing() * 2
+    assert all(label.width() == 205 for label, _ in summary.rows)
+    summary.verticalScrollBar().setValue(250)
+    finish.update_summary(replace(config, publisher="Updated publisher"))
+    QApplication.processEvents()
+    assert summary.verticalScrollBar().value() == 250
+    assert "Updated publisher" in summary.toPlainText()
+    finish.prepare()
+    QApplication.processEvents()
+    assert summary.verticalScrollBar().value() == 0
+    assert finish.build_button.isVisible()
+    panel.grab().save(str(tmp_path / "installer-summary-rows.png"))
