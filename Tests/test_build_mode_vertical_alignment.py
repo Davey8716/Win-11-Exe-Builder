@@ -95,10 +95,10 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
         assert window.build_options_btn.parentWidget() is window.shared_header_controls
         assert window.shared_header_controls.parentWidget() is window.title_options_slot
         assert window.python_mode_selector.layout().count() == 2
-        assert window.python_section_nav.item(0).text() == "Environment Sync"
-        assert window.python_section_nav.count() == 6
+        assert window.python_section_nav.item(1).text() == "Environment Sync"
+        assert window.python_section_nav.count() == 7
         assert window.python_section_stack.currentIndex() == 0
-        window.python_section_nav.setCurrentRow(5)
+        window.python_section_nav.setCurrentRow(6)
         app.processEvents()
         python_actions_center = (
             window.build_btn.mapTo(window, QPoint(window.build_btn.width(), 0)).x()
@@ -128,7 +128,7 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
                  window.delete_recent_folder, window.delete_all_folders)),
             (4, (window.output_btn, window.date_time_dropdown)),
         ):
-            window.python_section_stack.setCurrentIndex(index)
+            window.python_section_stack.setCurrentIndex(index + 1)
             app.processEvents()
             assert_selector_row(*widgets)
         for index, field, reset in (
@@ -137,7 +137,7 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
             (3, window.script_path_input, window.script_clear_btn),
             (4, window.output_path_input, window.output_refresh_btn),
         ):
-            window.python_section_stack.setCurrentIndex(index)
+            window.python_section_stack.setCurrentIndex(index + 1)
             app.processEvents()
             assert_path_row(field, reset)
         window.python_section_stack.setCurrentIndex(4)
@@ -156,7 +156,7 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
         ):
             assert widget.mapTo(window, QPoint(0, widget.height())).y() <= output_bottom
         window.python_section_stack.setCurrentIndex(0)
-        build_page = window.python_section_stack.widget(5)
+        build_page = window.python_section_stack.widget(6)
         assert window.build_summary_title_frame.parentWidget() is build_page
         assert window.build_summary_title.parentWidget() is window.build_summary_title_frame
         assert window.build_summary_frame.width() == 585
@@ -189,8 +189,8 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
             title, frame, labels, values = window.python_selection_summaries[
                 ("Icons", "File", "Output")[index - 2]
             ]
-            assert title.parentWidget() is window.python_section_stack.widget(index)
-            assert frame.parentWidget() is window.python_section_stack.widget(index)
+            assert title.parentWidget() is window.python_section_stack.widget(index + 1)
+            assert frame.parentWidget() is window.python_section_stack.widget(index + 1)
             assert set(labels) == set(values) == keys
             assert frame.width() == 585
             assert all(label.width() >= 96 for label in labels.values())
@@ -251,10 +251,10 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
         for index, label in ((1, "Continue to icons"), (3, "Continue to output")):
             assert label in [
                 button.text()
-                for button in window.python_section_stack.widget(index).findChildren(QPushButton)
+                for button in window.python_section_stack.widget(index + 1).findChildren(QPushButton)
             ]
         assert window.python_section_nav.geometry().right() < window.python_section_stack.geometry().left()
-        assert not bool(window.python_section_nav.item(1).flags() & Qt.ItemIsEnabled)
+        assert not bool(window.python_section_nav.item(2).flags() & Qt.ItemIsEnabled)
         assert window.interpreter_continue_btn.isHidden()
         assert window.file_continue_btn.isHidden()
         assert window.output_continue_btn.isHidden()
@@ -269,27 +269,27 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
             assert button.font().bold()
 
         continue_sync = next(
-            button for button in window.python_section_stack.widget(0).findChildren(QPushButton)
+            button for button in window.python_section_stack.widget(1).findChildren(QPushButton)
             if button.text() == "Continue without syncing"
         )
         continue_sync.click()
-        assert window.python_section_stack.currentIndex() == 1
+        assert window.python_section_stack.currentIndex() == 2
         window.python_entry_input.setText("C:/Python/python.exe")
-        assert window.python_section_stack.currentIndex() == 1
+        assert window.python_section_stack.currentIndex() == 2
         assert not window.interpreter_continue_btn.isHidden()
-        assert bool(window.python_section_nav.item(2).flags() & Qt.ItemIsEnabled)
+        assert bool(window.python_section_nav.item(3).flags() & Qt.ItemIsEnabled)
         assert window.build_summary_values["interpreter"].text().replace("\u200b", "") == "C:/Python/python.exe"
         assert window.python_selection_summaries["Icons"][3]["interpreter"].text().replace("\u200b", "") == "C:/Python/python.exe"
         assert window.python_selection_summaries["Output"][3]["interpreter"].text().replace("\u200b", "") == "C:/Python/python.exe"
         window.icon_path_input.setText("C:/icons/app.ico")
-        assert bool(window.python_section_nav.item(3).flags() & Qt.ItemIsEnabled)
+        assert bool(window.python_section_nav.item(4).flags() & Qt.ItemIsEnabled)
         assert window.build_summary_values["icon"].text().replace("\u200b", "") == "C:/icons/app.ico"
         assert qcolor_name(Colors.TEXT_LIGHT) in window.build_summary_labels["icon"].styleSheet()
         assert qcolor_name(Colors.TEXT_LIGHT) in window.build_summary_values["icon"].styleSheet()
         assert window.python_selection_summaries["File"][3]["icon"].text().replace("\u200b", "") == "C:/icons/app.ico"
         assert window.python_selection_summaries["Output"][3]["icon"].toolTip() == ""
         window.script_path_input.setText("C:/project/main.py")
-        assert bool(window.python_section_nav.item(4).flags() & Qt.ItemIsEnabled)
+        assert bool(window.python_section_nav.item(5).flags() & Qt.ItemIsEnabled)
         assert window.build_summary_values["file"].text().replace("\u200b", "") == "C:/project/main.py"
         assert window.python_selection_summaries["Output"][3]["file"].text().replace("\u200b", "") == "C:/project/main.py"
         long_script_path = "C:\\" + "very-long-folder-name\\" * 12 + "main.py"
@@ -300,13 +300,13 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
         selection_summary_path = window.python_selection_summaries["Output"][3]["file"].text()
         assert selection_summary_path.replace("\u200b", "") == long_script_path
         assert "\\\u200b" in selection_summary_path
-        window.python_section_nav.setCurrentRow(1)
+        window.python_section_nav.setCurrentRow(2)
         next_button = next(
-            button for button in window.python_section_stack.widget(1).findChildren(QPushButton)
+            button for button in window.python_section_stack.widget(2).findChildren(QPushButton)
             if button.text() == "Continue to icons"
         )
         next_button.click()
-        assert window.python_section_stack.currentIndex() == 2
+        assert window.python_section_stack.currentIndex() == 3
         window.ui_handlers.clear_icon()
         assert window.icon_continue_btn.text() == "Use no icon and continue"
         assert window.python_selection_summaries["File"][3]["icon"].text() == "No icon"
@@ -314,15 +314,15 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
         window.icon_path_input.setText("C:/icons/app.ico")
         assert window.icon_continue_btn.text() == "Continue to file"
         assert window.icon_path_input.text() == "C:/icons/app.ico"
-        assert window.python_section_stack.currentIndex() == 2
-        window.icon_continue_btn.click()
         assert window.python_section_stack.currentIndex() == 3
+        window.icon_continue_btn.click()
+        assert window.python_section_stack.currentIndex() == 4
         continue_file = next(
-            button for button in window.python_section_stack.widget(3).findChildren(QPushButton)
+            button for button in window.python_section_stack.widget(4).findChildren(QPushButton)
             if button.text() == "Continue to output"
         )
         continue_file.click()
-        assert window.python_section_stack.currentIndex() == 4
+        assert window.python_section_stack.currentIndex() == 5
         assert window.output_continue_btn.isHidden()
 
         window.set_build_mode("dotnet", save=False)
@@ -433,7 +433,7 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
         app.processEvents()
         assert window.size().width() == 860
         assert window.size().height() == 885
-        assert window.python_section_stack.currentIndex() == 4
+        assert window.python_section_stack.currentIndex() == 5
 
         window.build_cancellation = BuildCancellation(window, window)
         window.building = True
@@ -446,17 +446,17 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
             assert not button.isEnabled()
         QTest.mouseClick(
             window.python_section_nav.viewport(), Qt.LeftButton,
-            pos=window.python_section_nav.visualItemRect(window.python_section_nav.item(0)).center(),
+            pos=window.python_section_nav.visualItemRect(window.python_section_nav.item(1)).center(),
         )
-        assert window.python_section_nav.currentRow() == 4
+        assert window.python_section_nav.currentRow() == 5
         window.building = False
         window.validation_controller.update_ui_state()
         assert window.python_section_nav.isEnabled()
         assert window.dotnet_section_nav.isEnabled()
         assert window.dotnet_mode_btn.isEnabled()
         assert all(bool(window.python_section_nav.item(i).flags() & Qt.ItemIsEnabled)
-                   for i in range(5))
-        assert not bool(window.python_section_nav.item(5).flags() & Qt.ItemIsEnabled)
+                   for i in range(6))
+        assert not bool(window.python_section_nav.item(6).flags() & Qt.ItemIsEnabled)
 
         window.set_build_mode("dotnet", save=False)
         window.dotnet_section_nav.setCurrentRow(2)
@@ -666,7 +666,7 @@ def test_ready_saved_python_workflow_opens_build_tab(monkeypatch, tmp_path):
     try:
         window.show()
         app.processEvents()
-        assert window.python_section_stack.currentIndex() == 5
+        assert window.python_section_stack.currentIndex() == 6
         assert window.python_selection_summaries["Icons"][3]["interpreter"].toolTip() == ""
         assert window.python_selection_summaries["File"][3]["icon"].toolTip() == ""
         assert window.python_selection_summaries["Output"][3]["file"].toolTip() == ""
@@ -674,7 +674,7 @@ def test_ready_saved_python_workflow_opens_build_tab(monkeypatch, tmp_path):
         assert window.dotnet_selection_summaries["Output Select"][3]["file"].toolTip() == ""
         assert all(
             bool(window.python_section_nav.item(index).flags() & Qt.ItemIsEnabled)
-            for index in range(6)
+            for index in range(7)
         )
     finally:
         window._is_closing = True

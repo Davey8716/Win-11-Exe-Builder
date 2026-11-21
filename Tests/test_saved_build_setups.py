@@ -36,7 +36,7 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         window.show()
         app.processEvents()
         assert not hasattr(window, "build_summary_clear_btn")
-        build_page = window.python_section_stack.widget(5)
+        build_page = window.python_section_stack.widget(6)
         saved_setups_section = window.save_build_setup_btn.parentWidget()
         assert saved_setups_section.parentWidget() is build_page
         assert window.saved_build_setup_dropdown.parentWidget() is saved_setups_section
@@ -46,11 +46,9 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         assert window.saved_build_setup_dropdown.itemText(0) == "New configuration"
         assert window.saved_build_setup_dropdown.isEnabled()
         sidebar = window.python_sidebar_setup_dropdown
-        assert sidebar.parentWidget() is window.python_navigation_sidebar
-        sidebar_layout = window.python_navigation_sidebar.layout()
-        assert sidebar_layout.indexOf(sidebar) + 1 == sidebar_layout.indexOf(window.python_section_nav)
-        assert sidebar.width() <= window.python_navigation_sidebar.width() - 20
-        assert sidebar.geometry().bottom() < window.python_section_nav.geometry().top()
+        assert sidebar.parentWidget() is window.python_section_stack.widget(0)
+        assert window.python_section_nav.item(0).text() == "Setup"
+        assert window.python_section_nav.item(1).text() == "Environment Sync"
         assert sidebar.model() is window.saved_build_setup_dropdown.model()
         assert sidebar.isEnabled()
         assert window.delete_build_setup_btn.parentWidget() is saved_setups_section
@@ -150,7 +148,7 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         assert window.output_path_input.text() == str(output)
         assert window.exe_name_input.text() == "Audio Book"
         assert window.appened_py_version.isChecked()
-        assert window.python_section_nav.currentRow() == 5
+        assert window.python_section_nav.currentRow() == 6
         assert not window.building
         assert window.build_btn.text() == "Build EXE"
         assert not window.save_build_setup_btn.isEnabled()
@@ -176,10 +174,10 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         window.saved_build_setup_dropdown.activated.emit(0)
         assert window.python_section_nav.currentRow() == 0
         assert sidebar.currentIndex() == 0
-        # The sidebar remains accessible when Build is locked after a reset.
+        # The Setup page remains accessible when Build is locked after a reset.
         sidebar.setCurrentIndex(1)
         sidebar.activated.emit(1)
-        assert window.python_section_nav.currentRow() == 5
+        assert window.python_section_nav.currentRow() == 6
         assert window.script_path_input.text() == str(script)
         assert window.saved_build_setup_dropdown.currentIndex() == sidebar.currentIndex() == 1
         sidebar.setCurrentIndex(0)
@@ -199,7 +197,7 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         assert window.environment_sync_controller.serialize_profiles() == profiles
         assert all(window.state_data.get(key, []) == value for key, value in recents.items())
         assert all(not window.python_section_nav.item(i).flags() & Qt.ItemIsEnabled
-                   for i in range(1, 6))
+                   for i in range(2, 7))
         # Activation still works when New configuration is already selected.
         window.script_path_input.set_display_path(str(script))
         window.saved_build_setup_dropdown.activated.emit(0)

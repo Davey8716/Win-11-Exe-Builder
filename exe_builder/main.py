@@ -1643,7 +1643,7 @@ class EXEBuilderApp(QWidget):
         self.python_sidebar_setup_dropdown = QComboBox()
         self.python_sidebar_setup_dropdown.setAccessibleName("Python saved build configurations")
         self.python_sidebar_setup_dropdown.setFixedSize(
-            NAVIGATION_SIDEBAR_WIDTH - 20, SAVED_SETUP_CONTROL_HEIGHT
+            PYTHON_SAVED_SETUP_DROPDOWN_WIDTH, SAVED_SETUP_CONTROL_HEIGHT
         )
         self.python_sidebar_setup_dropdown.setFont(self.saved_build_setup_dropdown.font())
         self.python_sidebar_setup_dropdown.setStyleSheet(SAVED_SETUP_COMBO_BOX_STYLE)
@@ -1657,7 +1657,22 @@ class EXEBuilderApp(QWidget):
         self.python_sidebar_setup_dropdown.activated.connect(
             self._activate_sidebar_build_setup
         )
-        sidebar_layout.addWidget(self.python_sidebar_setup_dropdown)
+        setup_page = QWidget()
+        setup_layout = QVBoxLayout(setup_page)
+        setup_layout.setContentsMargins(28, 28, 28, 20)
+        setup_layout.setSpacing(12)
+        setup_title = QLabel("Python setup")
+        setup_title.setFont(QFont("Rubik", 18, QFont.Bold))
+        setup_title.setBuddy(self.python_sidebar_setup_dropdown)
+        setup_layout.addWidget(setup_title, alignment=Qt.AlignHCenter)
+        setup_layout.addWidget(self.python_sidebar_setup_dropdown, alignment=Qt.AlignHCenter)
+        setup_layout.addWidget(progression_button(
+            "Continue to Environment Sync",
+            lambda: self.python_section_nav.setCurrentRow(1),
+        ), alignment=Qt.AlignHCenter)
+        setup_layout.addStretch()
+        self.python_section_stack.insertWidget(0, setup_page)
+        self.python_section_nav.insertItem(0, "Setup")
         self.python_setup_context_menu = SavedSetupContextMenu(
             self.python_sidebar_setup_dropdown,
             self._python_setup_context_target,
@@ -2956,14 +2971,14 @@ class EXEBuilderApp(QWidget):
             self.ui_handlers.clear_icon()
         self._complete_python_step(2)
         if self.guided_flow_enabled and self.build_mode == "python":
-            self.python_section_nav.setCurrentRow(3)
+            self.python_section_nav.setCurrentRow(4)
 
     def _continue_to_output(self):
         if not self.script_path_input.text() or getattr(self, "_loading_state", False):
             return
         self._complete_python_step(3)
         if self.guided_flow_enabled and self.build_mode == "python":
-            self.python_section_nav.setCurrentRow(4)
+            self.python_section_nav.setCurrentRow(5)
 
     def _continue_to_build(self):
         if (not self.output_path_input.text() or executable_name_error(self.exe_name_input.text())
@@ -2971,13 +2986,13 @@ class EXEBuilderApp(QWidget):
             return
         self._complete_python_step(4)
         if self.guided_flow_enabled and self.build_mode == "python":
-            self.python_section_nav.setCurrentRow(5)
+            self.python_section_nav.setCurrentRow(6)
 
     def _continue_to_interpreter(self):
         """Mark sync as skipped and always show the interpreter step next."""
         self._complete_python_step(0)
         if self.guided_flow_enabled and self.build_mode == "python":
-            self.python_section_nav.setCurrentRow(1)
+            self.python_section_nav.setCurrentRow(2)
 
     def _continue_to_icons(self):
         """Complete the interpreter step and always show the icon step next."""
@@ -2985,7 +3000,7 @@ class EXEBuilderApp(QWidget):
             return
         self._complete_python_step(1)
         if self.guided_flow_enabled and self.build_mode == "python":
-            self.python_section_nav.setCurrentRow(2)
+            self.python_section_nav.setCurrentRow(3)
 
     def _complete_python_step(self, index):
         self._completed_python_steps.add(index)
@@ -2994,8 +3009,8 @@ class EXEBuilderApp(QWidget):
         if not self._loading_state:
             self.state_ctrl.save_python_state()
         if self.guided_flow_enabled and self.build_mode == "python":
-            if self.python_section_nav.currentRow() == index:
-                self.python_section_nav.setCurrentRow(min(next_index, 5))
+            if self.python_section_nav.currentRow() == index + 1:
+                self.python_section_nav.setCurrentRow(min(next_index, 5) + 1)
 
     def restore_python_guided_workflow(self, saved_steps=()):
         """Restore a valid saved Python workflow without trapping it at Sync."""
@@ -3037,17 +3052,17 @@ class EXEBuilderApp(QWidget):
         self._update_python_navigation()
         if self.guided_flow_enabled:
             if all(step in completed for step in range(5)):
-                self.python_section_nav.setCurrentRow(5)
+                self.python_section_nav.setCurrentRow(6)
             elif 0 not in completed:
                 self.python_section_nav.setCurrentRow(0)
             elif 1 not in completed:
-                self.python_section_nav.setCurrentRow(1)
-            elif 2 not in completed:
                 self.python_section_nav.setCurrentRow(2)
-            elif 3 not in completed:
+            elif 2 not in completed:
                 self.python_section_nav.setCurrentRow(3)
-            else:
+            elif 3 not in completed:
                 self.python_section_nav.setCurrentRow(4)
+            else:
+                self.python_section_nav.setCurrentRow(5)
 
     def _update_python_navigation(self):
         if not hasattr(self, "python_section_nav"):
@@ -3066,6 +3081,7 @@ class EXEBuilderApp(QWidget):
             reachable = 4
         else:
             reachable = 5
+        reachable += 1  # Setup precedes the persisted workflow steps.
         for index in range(self.python_section_nav.count()):
             item = self.python_section_nav.item(index)
             item.setFlags(
