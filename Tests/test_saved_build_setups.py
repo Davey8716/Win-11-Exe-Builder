@@ -475,6 +475,12 @@ def test_export_import_saved_setups_are_portable_and_mode_specific(monkeypatch, 
         "single_file": False,
         "trim": False,
     }
+    for setup, keys in ((python_setup, ("interpreter", "script", "icon")),
+                        (dotnet_setup, ("project", "icon"))):
+        for key in keys:
+            source = tmp_path / (key + ".source")
+            source.touch()
+            setup[key] = str(source)
     python_backup = tmp_path / "python-setups.json"
     dotnet_backup = tmp_path / "dotnet-setups.json"
     app = QApplication.instance() or QApplication([])
@@ -612,6 +618,10 @@ def test_saved_setup_backup_sections_accept_matching_json_drops(monkeypatch, tmp
             "datetime_format": None,
             "append_py_version": False,
         }
+        for key in ("interpreter", "script"):
+            source = tmp_path / key
+            source.touch()
+            setup[key] = str(source)
         backup = tmp_path / "python-setups.json"
         backup.write_text(
             json.dumps({

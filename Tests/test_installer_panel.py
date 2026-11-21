@@ -6,6 +6,7 @@ from unittest.mock import Mock
 import pytest
 from PySide6.QtWidgets import QApplication, QPushButton, QLineEdit
 from PySide6.QtTest import QTest
+from PySide6.QtCore import Qt
 
 from exe_builder.installer.panel import InstallerPanel
 from exe_builder.installer.setup_presets import PresetStore, capture_settings
@@ -1595,9 +1596,9 @@ def test_saved_setup_opens_first_invalid_page(panel, tmp_path, source):
     getattr(panel, source).activated.emit(1)
     wait_validation(panel)
     assert panel.nav.currentRow() == panel.pages.currentIndex() == 3
-    assert panel.active_preset_id is None
-    assert panel.files_page.executable_input.text() == ""
-    assert panel.preset_store.list_presets()[0] == []
+    assert panel.active_preset_id == preset["id"]
+    assert panel.files_page.executable_input.text() == str(executable)
+    assert panel.preset_store.load(preset["id"])
     assert not panel.finish_page.build_button.isEnabled()
 
 
@@ -1698,6 +1699,9 @@ def test_installer_setup_dropdowns_load_reset_and_lock_during_build(panel, tmp_p
 
 def test_installer_backup_round_trip_conflicts_and_private_fields(panel, tmp_path):
     import json
+    source = tmp_path / "backup-app.exe"
+    source.touch()
+    panel.files_page.executable_input.setText(str(source))
     settings = capture_settings(panel)
     settings['compiler_page.password_input'] = 'never-export-this'
     preset = panel.preset_store.save('Example', settings)
@@ -1725,6 +1729,37 @@ def test_installer_backup_round_trip_conflicts_and_private_fields(panel, tmp_pat
     path.write_text(json.dumps(payload))
     with pytest.raises(ValueError):
         target.import_setups(path)
+
+
+@pytest.mark.parametrize("field", ["files_page.executable_input", "compiler_page.icon_input",
+                                  "documentation_page.license_input", "documentation_page.before_input",
+                                  "documentation_page.after_input", "file", "folder", "malformed"])
+def test_installer_import_rejects_entire_mixed_backup(panel, tmp_path, field):
+    import copy
+    import json
+    source = tmp_path / "valid.exe"
+    source.touch()
+    settings = capture_settings(panel)
+    settings["files_page.executable_input"] = str(source)
+    original = panel.preset_store.save("Existing", settings)
+    backup = tmp_path / "backup.json"
+    panel.preset_store.export_setups(backup)
+    valid = json.loads(backup.read_text())["saved_setups"][0]
+    valid["name"] = "New configuration"
+    invalid = copy.deepcopy(valid)
+    invalid["name"] = "Invalid configuration"
+    if field == "malformed":
+        invalid["settings"]["location"] = "invalid"
+    elif field in ("file", "folder"):
+        invalid["settings"]["files"] = [[field, str(tmp_path / "missing-source")]]
+    else:
+        invalid["settings"][field] = str(tmp_path / "missing-source")
+    payload = dict(format="win11-exe-builder-saved-setups", version=2, builder="installer",
+                   saved_setups=[valid, invalid])
+    backup.write_text(json.dumps(payload))
+    with pytest.raises(ValueError):
+        panel.preset_store.import_setups(backup)
+    assert panel.preset_store.list_presets() == ([original], [])
 
 
 def test_installer_delete_all_menu_and_busy_backup_guards(panel, monkeypatch, tmp_path):
@@ -1756,6 +1791,9 @@ def test_installer_delete_all_menu_and_busy_backup_guards(panel, monkeypatch, tm
 
 def test_installer_backup_preserves_draft_selection_and_layout(panel, tmp_path, monkeypatch):
     from exe_builder.installer import panel as panel_module
+    source = tmp_path / "backup-app.exe"
+    source.touch()
+    panel.files_page.executable_input.setText(str(source))
     preset = panel.preset_store.save('Saved', capture_settings(panel))
     panel.refresh_presets(preset['id'])
     panel.info_page.name_input.setText('Unsaved draft')
@@ -1841,7 +1879,7 @@ def test_installer_backup_io_errors_and_partial_delete(panel, tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("kind", ["exe", "file", "folder"])
-def test_missing_source_deletes_preset_and_preserves_valid_settings(panel, tmp_path, kind):
+def test_missing_source_preserves_preset_and_editable_settings(panel, tmp_path, kind):
     exe = tmp_path / "app.exe"
     exe.touch()
     extra = tmp_path / "extra.txt"
@@ -1860,16 +1898,23 @@ def test_missing_source_deletes_preset_and_preserves_valid_settings(panel, tmp_p
     target.rmdir() if kind == "folder" else target.unlink()
     panel.refresh()
     wait_validation(panel)
-    assert panel.preset_store.list_presets()[0] == []
-    assert panel.active_preset_id is None
-    assert panel.preset_dropdown.currentData() is None
-    assert panel.build_preset_dropdown.currentData() is None
-    assert panel._read_installer_state()["active_preset_id"] is None
+    assert panel.preset_store.load(saved["id"])
+    assert panel.active_preset_id == saved["id"]
+    assert panel.preset_dropdown.currentData() == saved["id"]
+    assert panel.build_preset_dropdown.currentData() == saved["id"]
     assert panel.info_page.publisher_input.text() == "Keep publisher"
-    assert panel.files_page.executable_input.text() == ("" if kind == "exe" else str(exe))
-    assert all(path != str(target) for _, path in panel.files_page.selected_entries())
-    assert panel.preset_warning.text() == ""
+    assert panel.files_page.executable_input.text() == str(exe)
+    assert panel.files_page.selected_entries() == [("file", str(extra)), ("folder", str(folder))]
     assert panel.preset_warning.isHidden()
+    assert str(target) in panel.preset_dropdown.itemData(1, Qt.ToolTipRole)
+    assert "[missing sources]" in panel.preset_dropdown.currentText()
+    assert not panel.finish_page.build_button.isEnabled()
+    target.mkdir() if kind == "folder" else target.touch()
+    panel.refresh()
+    wait_validation(panel)
+    assert "[missing sources]" not in panel.preset_dropdown.currentText()
+    assert panel.preset_warning.text() == ""
+
 
 
 def test_source_replacement_and_stale_audit_preserve_preset(panel, tmp_path):
@@ -1894,7 +1939,7 @@ def test_source_replacement_and_stale_audit_preserve_preset(panel, tmp_path):
     assert panel.preset_store.load(saved["id"])
 
 
-def test_missing_source_delete_failure_is_reported(panel, tmp_path, monkeypatch):
+def test_missing_source_audit_never_deletes_saved_entry(panel, tmp_path, monkeypatch):
     path = tmp_path / "gone.exe"
     panel.files_page.executable_input.setText(str(path))
     saved = panel.preset_store.save("Blocked", capture_settings(panel))
@@ -1904,9 +1949,9 @@ def test_missing_source_delete_failure_is_reported(panel, tmp_path, monkeypatch)
     wait_validation(panel)
     assert panel.preset_store.load(saved["id"])
     assert panel.active_preset_id == saved["id"]
-    assert panel.files_page.executable_input.text() == ""
-    assert "could not delete" in panel.preset_warning.text()
-    assert "Access denied" in panel.preset_warning.text()
+    assert panel.files_page.executable_input.text() == str(path)
+    panel.preset_store.delete.assert_not_called()
+    assert panel.preset_warning.isHidden()
 
 
 def test_save_with_missing_source_does_not_prompt_or_save(panel, tmp_path, monkeypatch):
@@ -1917,11 +1962,11 @@ def test_save_with_missing_source_does_not_prompt_or_save(panel, tmp_path, monke
     wait_validation(panel)
     prompt.assert_not_called()
     assert panel.preset_store.list_presets()[0] == []
-    assert panel.files_page.selected_entries() == []
+    assert panel.files_page.selected_entries() == [("file", str(tmp_path / "missing"))]
     assert "Could not save" in panel.finish_page.save_status.text()
 
 
-def test_source_cleanup_is_deferred_during_build(panel, tmp_path):
+def test_source_audit_is_deferred_during_build(panel, tmp_path):
     panel.files_page.executable_input.setText(str(tmp_path / "gone.exe"))
     saved = panel.preset_store.save("Building", capture_settings(panel))
     panel.host.building = True
@@ -1931,7 +1976,8 @@ def test_source_cleanup_is_deferred_during_build(panel, tmp_path):
     panel.host.building = False
     panel.refresh()
     wait_validation(panel)
-    assert panel.preset_store.list_presets()[0] == []
+    assert panel.preset_store.load(saved["id"])
+    assert panel.preset_warning.isHidden()
 
 
 
@@ -1954,15 +2000,15 @@ def test_source_permission_error_does_not_delete_preset(panel, tmp_path, monkeyp
     assert "Could not check source" in panel.preset_warning.text()
 
 
-def test_periodic_source_check_removes_inactive_entry(panel, tmp_path):
+def test_periodic_source_check_preserves_inactive_entry(panel, tmp_path):
     settings = capture_settings(panel)
     settings["files"] = [["folder", str(tmp_path / "gone")]]
     panel.preset_store.save("Inactive", settings)
     panel.show()
     panel._poll_sources()
     wait_validation(panel)
-    assert panel.preset_store.list_presets()[0] == []
-    assert panel.preset_warning.text() == ""
+    assert len(panel.preset_store.list_presets()[0]) == 1
+    assert panel.preset_warning.isHidden()
     panel.hide()
 
 

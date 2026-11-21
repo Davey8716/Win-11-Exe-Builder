@@ -11,6 +11,7 @@ if __package__ in (None, ""):
 from ctypes import wintypes
 from exe_builder.build.output_name import output_folder_name, executable_name_error
 from exe_builder.build.build_settings import normalize_setup, settings_are_valid
+from exe_builder.build.import_validation import validate_import_sources
 from exe_builder.controllers.build_controller import BuildController
 from exe_builder.controllers.dotnet_publish_controller import (
     DotnetPublishController,
@@ -30,6 +31,7 @@ from exe_builder.build.datetime_build_options import (
     USA_MASS_DATETIME_BUILD_SENTINEL,
 )
 from exe_builder.controllers.environment_sync_controller import EnvironmentSyncController
+from exe_builder.ui.configuration_menu import ConfigurationMenu
 from exe_builder.ui.path_hover import attach_path_hovers
 from exe_builder.ui.clickable_path_label import ClickablePathLabel
 from exe_builder.ui.tooltips import attach_tooltips
@@ -307,6 +309,15 @@ class EXEBuilderApp(QWidget):
         self.build_options_btn.setFixedSize(34, 34)
         self.build_options_btn.setFont(QFont("Segoe UI Symbol", 16, QFont.Bold))
         self.build_options_btn.setStyleSheet(sidebar_menu_button_style())
+        self.shared_header_controls = QWidget()
+        shared_controls_layout = QHBoxLayout(self.shared_header_controls)
+        shared_controls_layout.setContentsMargins(0, 0, 0, 0)
+        shared_controls_layout.setSpacing(6)
+        shared_controls_layout.addWidget(self.build_options_btn)
+        self.configuration_menu_btn = ConfigurationMenu(self)
+        shared_controls_layout.addWidget(self.configuration_menu_btn)
+        self.shared_header_controls.setFixedSize(195, 34)
+
 
         title_frame_width = (
             QFontMetrics(self.title_label.font()).horizontalAdvance(
@@ -395,7 +406,7 @@ class EXEBuilderApp(QWidget):
         title_navigation_layout.setContentsMargins(5, 0, 0, 0)
         title_navigation_layout.setSpacing(0)
         self.title_options_slot = QWidget()
-        self.title_options_slot.setFixedSize(34, 34)
+        self.title_options_slot.setFixedSize(195, 34)
         self.title_options_layout = QHBoxLayout(self.title_options_slot)
         self.title_options_layout.setContentsMargins(0, 0, 0, 0)
         title_navigation_layout.addWidget(
@@ -2033,6 +2044,8 @@ class EXEBuilderApp(QWidget):
 
     def _set_saved_setup_backup_status(self, mode, message, color):
         self._invalidate_saved_setup_backup_status(mode)
+        if getattr(self, "_shared_configuration_feedback", False):
+            self.configuration_menu_btn.show_result(message)
         if mode == "python":
             self.status_label.setText(message)
             self.status_label.setAlignment(Qt.AlignCenter)
@@ -2116,7 +2129,8 @@ class EXEBuilderApp(QWidget):
                 mode, "That file is not a saved-configurations backup.", Colors.ERROR
             )
             return
-        if payload.get("version") not in (1, 2) or payload.get("builder") != mode:
+        if (type(payload.get("version")) is not int
+                or payload.get("version") not in (1, 2) or payload.get("builder") != mode):
             message = "That backup is for a different builder."
             self._set_saved_setup_backup_status(mode, message, Colors.ERROR)
             self._schedule_saved_setup_backup_status_reset(mode, message, 5000)
@@ -2127,10 +2141,16 @@ class EXEBuilderApp(QWidget):
                 mode, "That backup has no valid saved configurations.", Colors.ERROR
             )
             return
-        imported = [
-            setup for setup in imported
-            if self._portable_saved_setup_is_valid(mode, setup)
-        ]
+        try:
+            for index, setup in enumerate(imported, 1):
+                if not self._portable_saved_setup_is_valid(mode, setup):
+                    raise ValueError(f"Configuration {index} has invalid settings.")
+                validate_import_sources(mode, setup)
+        except ValueError as error:
+            self._set_saved_setup_backup_status(
+                mode, f"Could not import saved configurations: {error}", Colors.ERROR
+            )
+            return
         existing = [
             setup for setup in self._saved_setup_collection(mode)
             if self._portable_saved_setup_is_valid(mode, setup)
@@ -3245,7 +3265,7 @@ class EXEBuilderApp(QWidget):
         dotnet_title_navigation_layout.setContentsMargins(5, 0, 0, 0)
         dotnet_title_navigation_layout.setSpacing(0)
         self.dotnet_title_options_slot = QWidget()
-        self.dotnet_title_options_slot.setFixedSize(34, 34)
+        self.dotnet_title_options_slot.setFixedSize(195, 34)
         self.dotnet_title_options_layout = QHBoxLayout(self.dotnet_title_options_slot)
         self.dotnet_title_options_layout.setContentsMargins(0, 0, 0, 0)
         dotnet_title_navigation_layout.addWidget(
@@ -3807,9 +3827,9 @@ class EXEBuilderApp(QWidget):
             headers["combined"] = self.workflow_controller.combined.title_options_layout
         header_layout = headers[mode]
         for layout in headers.values():
-            layout.removeWidget(self.build_options_btn)
-        header_layout.addWidget(self.build_options_btn)
-        self.build_options_btn.show()
+            layout.removeWidget(self.shared_header_controls)
+        header_layout.addWidget(self.shared_header_controls)
+        self.shared_header_controls.show()
 
     def _center_mode_headers(self):
         """Center each visible mode title over its content pane, not its sidebar."""

@@ -108,7 +108,7 @@ class CombinedController(QWidget):
         header_layout = QHBoxLayout(header)
         header_layout.setContentsMargins(5, 0, 0, 0)
         self.title_options_slot = QWidget()
-        self.title_options_slot.setFixedSize(34, 34)
+        self.title_options_slot.setFixedSize(195, 34)
         self.title_options_layout = QHBoxLayout(self.title_options_slot)
         self.title_options_layout.setContentsMargins(0, 0, 0, 0)
         header_layout.addWidget(self.title_options_slot, alignment=Qt.AlignLeft | Qt.AlignVCenter)

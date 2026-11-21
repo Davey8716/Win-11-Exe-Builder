@@ -92,7 +92,8 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
         ).x()
         assert abs(python_title_center - python_content_center) <= 1
         assert window.build_options_btn.text() == "☰"
-        assert window.build_options_btn.parentWidget() is window.title_options_slot
+        assert window.build_options_btn.parentWidget() is window.shared_header_controls
+        assert window.shared_header_controls.parentWidget() is window.title_options_slot
         assert window.python_mode_selector.layout().count() == 2
         assert window.python_section_nav.item(0).text() == "Environment Sync"
         assert window.python_section_nav.count() == 6
@@ -360,7 +361,8 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
             window, QPoint(window.dotnet_section_stack.width() // 2, 0)
         ).x()
         assert abs(dotnet_title_center - dotnet_content_center) <= 1
-        assert window.build_options_btn.parentWidget() is window.dotnet_title_options_slot
+        assert window.build_options_btn.parentWidget() is window.shared_header_controls
+        assert window.shared_header_controls.parentWidget() is window.dotnet_title_options_slot
         assert window.dotnet_mode_selector.layout().count() == 2
         assert window.dotnet_section_nav.count() == 4
         assert window.dotnet_python_mode_btn.parentWidget() is window.dotnet_mode_selector

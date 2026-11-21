@@ -1,0 +1,111 @@
+"""Shared configuration backup menu and file drop target."""
+
+import json
+
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QMenu, QMessageBox, QPushButton
+
+from exe_builder.ui.styles import button_base
+
+
+class ConfigurationMenu(QPushButton):
+    def __init__(self, host):
+        super().__init__("Configurations")
+        self.host = host
+        self.setObjectName("configurationMenuButton")
+        self.setAccessibleName("Configuration import and export")
+        self.setToolTip("Import or export saved configurations. Drop a Python or Installer JSON backup here to import it.")
+        self.setFixedSize(155, 34)
+        self.setStyleSheet(button_base())
+        font = self.font()
+        font.setBold(True)
+        self.setFont(font)
+        self.setAcceptDrops(True)
+        self.backup_menu = QMenu(self)
+        self.backup_menu.setFont(font)
+        self.actions_by_builder = {}
+        for builder, label in (("python", "Python"), ("installer", "Installer")):
+            for operation in ("import", "export"):
+                action = self.backup_menu.addAction(f"{operation.title()} {label} configurations")
+                action.setFont(font)
+                action.triggered.connect(
+                    lambda checked=False, b=builder, op=operation: self.run_operation(b, op)
+                )
+                self.actions_by_builder[builder, operation] = action
+            if builder == "python":
+                self.backup_menu.addSeparator()
+        self.setMenu(self.backup_menu)
+        self.backup_menu.aboutToShow.connect(self.refresh_actions)
+        self.refresh_timer = QTimer(self)
+        self.refresh_timer.setInterval(150)
+        self.refresh_timer.timeout.connect(self.refresh_actions)
+        self.refresh_timer.start()
+
+    def busy(self):
+        panel = getattr(self.host, "installer_panel", None)
+        workflow = getattr(self.host, "workflow_controller", None)
+        return bool(self.host.building or (panel and panel.finish_page.busy)
+                    or (workflow and workflow.combined.active))
+
+    def refresh_actions(self):
+        busy = self.busy()
+        self.setEnabled(not busy)
+        panel = getattr(self.host, "installer_panel", None)
+        for (builder, operation), action in self.actions_by_builder.items():
+            available = bool(panel) if builder == "installer" else True
+            if operation == "export":
+                available = (panel.preset_dropdown.count() > 1 if builder == "installer" and panel
+                             else bool(self.host.saved_build_setups) if builder == "python" else False)
+            action.setEnabled(available and not busy)
+
+    def show_result(self, message):
+        QMessageBox.information(self.host, "Configuration backup", message)
+
+    def run_operation(self, builder, operation, path=None):
+        self.refresh_actions()
+        if not self.actions_by_builder[builder, operation].isEnabled():
+            return
+        self.host._shared_configuration_feedback = True
+        try:
+            if builder == "installer":
+                if operation == "import":
+                    self.host.installer_panel.import_setups(path)
+                else:
+                    self.host.installer_panel.export_setups()
+            elif operation == "import":
+                self.host._import_saved_build_setups("python", path)
+            else:
+                self.host._export_saved_build_setups("python")
+        finally:
+            self.host._shared_configuration_feedback = False
+            self.refresh_actions()
+
+    def dragEnterEvent(self, event):
+        if not self.busy() and event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):
+        if self.busy():
+            event.ignore()
+            return
+        urls = event.mimeData().urls()
+        if len(urls) != 1 or not urls[0].isLocalFile() or not urls[0].toLocalFile().lower().endswith(".json"):
+            self.show_result("Drop one local JSON configuration backup at a time.")
+            event.ignore()
+            return
+        path = urls[0].toLocalFile()
+        try:
+            with open(path, encoding="utf-8") as stream:
+                payload = json.load(stream)
+            if (not isinstance(payload, dict)
+                    or payload.get("format") != "win11-exe-builder-saved-setups"
+                    or payload.get("builder") not in ("python", "installer")):
+                raise ValueError("Choose a Python or Installer configuration backup.")
+        except (OSError, UnicodeError, ValueError) as error:
+            self.show_result(f"Could not import configurations: {error}")
+            event.ignore()
+            return
+        self.run_operation(payload["builder"], "import", path)
+        event.acceptProposedAction()

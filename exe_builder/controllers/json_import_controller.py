@@ -90,6 +90,18 @@ class JsonImportController(QObject):
             print("JSON load failed:", e)
             return
 
+        # Portable backups also arrive through the interpreter/script/icon
+        # drop targets. They are collections, not replacement application state.
+        if isinstance(data, dict) and data.get("format") == "win11-exe-builder-saved-setups":
+            builder = data.get("builder")
+            if builder in ("python", "installer"):
+                app.configuration_menu_btn.run_operation(builder, "import", path)
+            elif builder == "dotnet":
+                app._import_saved_build_setups(builder, path)
+            else:
+                app.configuration_menu_btn.show_result("That backup is for an unsupported builder.")
+            return
+
         # optional safety
         data["recent_scripts"] = [
             p for p in data.get("recent_scripts", [])
@@ -157,7 +169,12 @@ class JsonImportController(QObject):
             app.script_path = script_path
             app.project_root = os.path.dirname(script_path)
             app.script_path_input.set_display_path(script_path)
-            app.project_root = os.path.dirname(path)
+        if isinstance(data.get("saved_build_setups"), list):
+            from exe_builder.build.build_settings import normalize_setup
+
+            setups = [normalize_setup(setup, "python") for setup in data["saved_build_setups"]
+                      if app._portable_saved_setup_is_valid("python", setup)]
+            app._replace_saved_setup_collection("python", setups[:50])
         app.state_ctrl.save_state()
         app.validator.validation_status_message()
         self.app.validator.update_ui_state()

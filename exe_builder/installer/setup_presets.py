@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import uuid
 from .setup_config import windows_name
+from exe_builder.build.import_validation import validate_import_sources
 
 from PySide6.QtCore import QSignalBlocker, QStandardPaths
 
@@ -149,7 +150,8 @@ class PresetStore:
 
     @staticmethod
     def _validate_preset(data):
-        if not isinstance(data, dict) or data.get("schema_version") != 1:
+        if (not isinstance(data, dict) or type(data.get("schema_version")) is not int
+                or data.get("schema_version") != 1):
             raise ValueError("Unsupported preset format.")
         preset_id = data.get("id")
         if not isinstance(preset_id, str) or len(preset_id) != 32 or any(
@@ -195,11 +197,20 @@ class PresetStore:
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
         if (not isinstance(payload, dict)
                 or payload.get("format") != "win11-exe-builder-saved-setups"
+                or type(payload.get("version")) is not int
                 or payload.get("version") != 2 or payload.get("builder") != "installer"
                 or not isinstance(payload.get("saved_setups"), list)):
             raise ValueError("Choose an Installer Builder configuration backup.")
         # Validate the entire collection before writing any presets.
-        imported = [self._validate_preset(item) for item in payload["saved_setups"]]
+        imported = []
+        for index, item in enumerate(payload["saved_setups"], 1):
+            try:
+                preset = self._validate_preset(item)
+            except ValueError as error:
+                name = item.get("name", index) if isinstance(item, dict) else index
+                raise ValueError(f"Configuration '{name}': {error}") from error
+            validate_import_sources("installer", preset)
+            imported.append(preset)
         existing, _ = self.list_presets()
         identities = [(item["name"], self._portable_settings(item["settings"])) for item in existing]
         names = {item["name"].casefold() for item in existing}

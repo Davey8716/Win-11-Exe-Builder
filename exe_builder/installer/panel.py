@@ -45,6 +45,7 @@ class InstallerPanel(QWidget):
         self.validation.completed.connect(self._validation_completed)
         self._build_error = "Checking installer settings..."
         self._source_message = ""
+        self._missing_preset_sources = {}
         self._source_pending = False
         self.python_version = ""
         self.setObjectName("installerPanel")
@@ -63,7 +64,7 @@ class InstallerPanel(QWidget):
         header_layout = QHBoxLayout(header)
         header_layout.setContentsMargins(5, 0, 0, 0)
         self.title_options_slot = QWidget()
-        self.title_options_slot.setFixedSize(34, 34)
+        self.title_options_slot.setFixedSize(195, 34)
         self.title_options_layout = QHBoxLayout(self.title_options_slot)
         self.title_options_layout.setContentsMargins(0, 0, 0, 0)
         header_layout.addWidget(self.title_options_slot, alignment=Qt.AlignLeft | Qt.AlignVCenter)
@@ -437,51 +438,23 @@ class InstallerPanel(QWidget):
             self._source_pending = False
             return
         messages = list(errors)
-        changed = False
+        unavailable = {}
         for preset, paths in invalid:
             try:
-                current = self.preset_store.load(preset["id"])
-                if current != preset:
+                if self.preset_store.load(preset["id"]) != preset:
                     continue
-                self.preset_store.delete(preset["id"])
-            except (OSError, ValueError) as error:
-                messages.append(f"Invalid configuration '{preset['name']}': could not delete saved entry: {error}")
-                index = self.preset_dropdown.findData(preset["id"])
-                if index >= 0:
-                    self.preset_dropdown.setItemText(index, preset["name"] + " [missing sources]")
+            except (OSError, ValueError):
                 continue
-            changed = True
-            if self.active_preset_id == preset["id"]:
-                self.active_preset_id = None
-                self.active_preset_name = ""
-                self._saved_preset_settings = None
+            unavailable[preset["id"]] = paths
+        self._missing_preset_sources = unavailable
+        self._update_preset_source_warnings()
         if missing:
-            self._restoring = True
-            try:
-                field = self.files_page.executable_input
-                if field.text().strip() in missing:
-                    field.clear()
-                    self.info_page.set_executable("")
-                    self.compiler_page.set_executable("")
-                listing = self.files_page.files_list
-                for index in range(listing.count() - 1, -1, -1):
-                    if listing.item(index).data(Qt.ItemDataRole.UserRole)[1] in missing:
-                        listing.takeItem(index)
-            finally:
-                self._restoring = False
             self.finish_page.output = None
             self.finish_page.artifact_exists = False
             self.finish_page.outcome = None
         self._source_message = "\n".join(messages)
-        if changed:
-            self.refresh_presets(self.active_preset_id)
-            self.save_active_setup()
-        if self._source_message:
-            self.preset_warning.setText(self._source_message)
-            self.preset_warning.show()
-        elif missing or changed:
-            self.preset_warning.clear()
-            self.preset_warning.hide()
+        self.preset_warning.setText(self._source_message)
+        self.preset_warning.setVisible(bool(self._source_message))
         if purpose and purpose[0] == "save":
             if missing or errors:
                 self.finish_page.save_status.setText("Could not save configuration: source paths are missing or could not be checked. Review Application Files.")
@@ -496,6 +469,19 @@ class InstallerPanel(QWidget):
                 validation_purpose = ("source_removed",)
             self._request_validation(validation_purpose)
         self._source_pending = False
+
+    def _update_preset_source_warnings(self):
+        """Annotate saved entries without removing them or changing selection."""
+        dropdown = self.preset_dropdown
+        for index in range(1, dropdown.count()):
+            name = dropdown.itemData(index, Qt.ItemDataRole.UserRole + 1)
+            if name is None:
+                continue
+            paths = self._missing_preset_sources.get(dropdown.itemData(index), [])
+            dropdown.setItemText(index, name + (" [missing sources]" if paths else ""))
+            dropdown.setItemData(index, "\n".join(paths) if paths else name,
+                                 Qt.ItemDataRole.ToolTipRole)
+        self.sync_preset_selection(dropdown, dropdown.currentIndex())
 
     def refresh(self, purpose=None):
         if self._restoring:
@@ -648,7 +634,7 @@ class InstallerPanel(QWidget):
                 previous = dropdown.blockSignals(True)
                 dropdown.setCurrentIndex(index)
                 dropdown.blockSignals(previous)
-            dropdown.setToolTip(source.currentText())
+            dropdown.setToolTip(source.currentData(Qt.ItemDataRole.ToolTipRole) or source.currentText())
         self.update_delete_setup_action()
 
     def activate_preset(self, index):
@@ -728,6 +714,8 @@ class InstallerPanel(QWidget):
         self._setup_backup_status(message)
 
     def _setup_backup_status(self, message):
+        if getattr(self.host, "_shared_configuration_feedback", False) is True:
+            self.host.configuration_menu_btn.show_result(message)
         self.finish_page.save_status.setText(message)
         self.finish_page.save_status.show()
 
@@ -783,6 +771,8 @@ class InstallerPanel(QWidget):
             presets, errors = self.preset_store.list_presets()
             for preset in presets:
                 self.preset_dropdown.addItem(preset["name"], preset["id"])
+                self.preset_dropdown.setItemData(self.preset_dropdown.count() - 1, preset["name"],
+                                                 Qt.ItemDataRole.UserRole + 1)
             self.preset_warning.setText(
                 f"Skipped {len(errors)} unreadable or unsupported saved configuration(s)." if errors else "")
         except OSError as error:
@@ -796,6 +786,7 @@ class InstallerPanel(QWidget):
         self.build_preset_dropdown.blockSignals(build_previous)
         self.sync_preset_selection(self.preset_dropdown, self.preset_dropdown.currentIndex())
 
+        self._update_preset_source_warnings()
         self.finish_page.update_actions()
         if hasattr(self, "source_audit") and not self._source_pending:
             self.check_sources()
