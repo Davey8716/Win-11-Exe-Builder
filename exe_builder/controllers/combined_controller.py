@@ -7,7 +7,7 @@ import os
 import subprocess
 import tempfile
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QFileSystemWatcher, QTimer, Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
@@ -177,27 +177,35 @@ class CombinedController(QWidget):
         self.start.setFixedSize(*BUILD_ACTION_BUTTON_SIZE)
         self.start.setToolTip("Build the EXE, then build its installer.")
         self.start.clicked.connect(self.start_or_cancel)
-        layout.addWidget(self.start, alignment=Qt.AlignHCenter)
+        self.run_button = QPushButton("Run Installer")
+        self.folder_button = QPushButton("Open Output Folder")
+        for button in (self.run_button, self.folder_button):
+            button.setFont(QFont("Rubik", 12, QFont.Bold))
+            button.setFixedSize(*BUILD_ACTION_BUTTON_SIZE)
+            button.setEnabled(False)
+            button.setStyleSheet(build_disabled_button())
+        self.run_button.setToolTip("Run the installer selected in the build results.")
+        self.run_button.clicked.connect(self.run_setup)
+        self.folder_button.setToolTip("Open the folder containing the selected build result.")
+        self.folder_button.clicked.connect(self.open_folder)
+        actions = QHBoxLayout()
+        actions.addStretch()
+        actions.addWidget(self.start)
+        actions.addWidget(self.run_button)
+        actions.addWidget(self.folder_button)
+        actions.addStretch()
+        layout.addLayout(actions)
         self.results = QListWidget()
         results_font = self.results.font()
         results_font.setBold(True)
         self.results.setFont(results_font)
         self.results.setMaximumHeight(115)
         self.results.hide()
+        self.result_watcher = QFileSystemWatcher(self)
+        self.result_watcher.fileChanged.connect(self.update_result_actions)
+        self.result_watcher.directoryChanged.connect(self.update_result_actions)
         self.results.currentRowChanged.connect(self.update_result_actions)
         layout.addWidget(self.results)
-        actions = QHBoxLayout()
-        self.folder_button = QPushButton("Open Output Folder")
-        self.run_button = QPushButton("Run Installer")
-        for button in (self.folder_button, self.run_button):
-            button.setFont(QFont("Rubik", 12, QFont.Bold))
-        self.folder_button.hide()
-        self.run_button.hide()
-        self.folder_button.clicked.connect(self.open_folder)
-        self.run_button.clicked.connect(self.run_setup)
-        actions.addWidget(self.folder_button)
-        actions.addWidget(self.run_button)
-        layout.addLayout(actions)
         self.details = QPlainTextEdit()
         self.details.setFont(QFont("Rubik", 12, QFont.Bold))
         self.details.setReadOnly(True)
@@ -500,8 +508,6 @@ class CombinedController(QWidget):
             self.details.clear()
             self.results.hide()
             self.show_build_logs()
-            self.folder_button.show()
-            self.run_button.show()
             self.cancelled = False
             self.active = True
             self.phase = "application"
@@ -650,27 +656,52 @@ class CombinedController(QWidget):
         self.results.show()
         self.results.setCurrentItem(item)
 
-    def update_result_actions(self):
+    def selected_result(self):
         item = self.results.currentItem()
-        data = item.data(Qt.UserRole) if item else None
-        self.folder_button.setEnabled(bool(data) and not self.active)
-        self.run_button.setEnabled(bool(data and data[0] == "Installer") and not self.active)
+        return item.data(Qt.UserRole) if item else None
+
+    @staticmethod
+    def result_exists(path):
+        try:
+            return Path(path).is_file()
+        except OSError:
+            return False
+
+    def update_result_actions(self):
+        data = self.selected_result()
+        exists = bool(data and self.result_exists(data[1]))
+        watching = set(self.result_watcher.files() + self.result_watcher.directories())
+        paths = set()
+        if data:
+            paths.add(str(Path(data[1]).parent))
+            if exists:
+                paths.add(str(data[1]))
+        if watching - paths:
+            self.result_watcher.removePaths(list(watching - paths))
+        if paths - watching:
+            self.result_watcher.addPaths(list(paths - watching))
+        available = exists and not self.active and not self.app.building
+        self.folder_button.setEnabled(available)
+        self.run_button.setEnabled(available and data[0] == "Installer")
         run_style = filled_button(Colors.SUCCESS) if self.run_button.isEnabled() else build_disabled_button()
         if self.run_button.styleSheet() != run_style:
             self.run_button.setStyleSheet(run_style)
+        folder_style = button_base() if self.folder_button.isEnabled() else build_disabled_button()
+        if self.folder_button.styleSheet() != folder_style:
+            self.folder_button.setStyleSheet(folder_style)
 
     def open_folder(self):
-        item = self.results.currentItem()
-        if item:
+        self.update_result_actions()
+        if self.folder_button.isEnabled():
             try:
-                os.startfile(str(Path(item.data(Qt.UserRole)[1]).parent))
+                os.startfile(str(Path(self.selected_result()[1]).parent))
             except OSError as error:
                 self.status.setText(f"Could not open folder: {error}")
 
     def run_setup(self):
-        item = self.results.currentItem()
-        if item and item.data(Qt.UserRole)[0] == "Installer":
+        self.update_result_actions()
+        if self.run_button.isEnabled():
             try:
-                os.startfile(item.data(Qt.UserRole)[1])
+                os.startfile(self.selected_result()[1])
             except OSError as error:
                 self.status.setText(f"Could not run setup: {error}")

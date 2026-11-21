@@ -29,6 +29,32 @@ def wait_for(predicate, seconds=10):
     QApplication.processEvents()
 
 
+def test_combined_output_buttons_follow_selected_installer_on_disk(window, tmp_path, monkeypatch):
+    from exe_builder.controllers import combined_controller
+
+    launch = Mock()
+    monkeypatch.setattr(combined_controller.os, "startfile", launch)
+    window.set_build_mode("combined")
+    combined = window.workflow_controller.combined
+    for button in (combined.run_button, combined.folder_button):
+        assert not button.isHidden()
+        assert not button.isEnabled()
+
+    installer = tmp_path / "Setup.exe"
+    installer.touch()
+    combined.add_result("Installer", str(installer))
+    assert combined.run_button.isEnabled()
+    assert combined.folder_button.isEnabled()
+    combined.run_button.click()
+    combined.folder_button.click()
+    assert [call.args for call in launch.call_args_list] == [(str(installer),), (str(tmp_path),)]
+
+    installer.unlink()
+    wait_for(lambda: not combined.run_button.isEnabled() and not combined.folder_button.isEnabled())
+    installer.touch()
+    wait_for(lambda: combined.run_button.isEnabled() and combined.folder_button.isEnabled())
+
+
 def configure(window, tmp_path, monkeypatch, mode="python", batch=False, fail_application=False):
     window.close_after_build.setChecked(False)
     from exe_builder.controllers import build_controller, dotnet_publish_controller, combined_controller
