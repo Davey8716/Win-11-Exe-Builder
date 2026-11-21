@@ -626,10 +626,12 @@ class CombinedController(QWidget):
         self.app._apply_build_mode_button_state(self.app.build_mode)
         self.refresh()
         if (success and not self.cancelled
-                and getattr(self.app, "close_after_build_enabled", False)
                 and not getattr(self.app, "_installer_close_pending", False)
                 and not getattr(self.app, "_is_closing", False)):
-            self.app.close_app()
+            if getattr(self.app, "close_after_build_enabled", False):
+                self.app.close_app()
+            elif getattr(self.app, "minimize_after_build_enabled", False):
+                self.app.showMinimized()
 
     def add_result(self, kind, path):
         item = QListWidgetItem(f"{kind}: {path}")

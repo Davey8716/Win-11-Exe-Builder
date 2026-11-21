@@ -109,12 +109,24 @@ def configure(window, tmp_path, monkeypatch, mode="python", batch=False, fail_ap
 
 @pytest.mark.parametrize("mode", ["python", "dotnet"])
 @pytest.mark.parametrize("batch", [False, True])
-@pytest.mark.parametrize("close_after", [False, True])
-def test_build_both_compiles_application_then_every_installer(window, tmp_path, monkeypatch, mode, batch, close_after):
+@pytest.mark.parametrize("after_build", ["none", "close", "minimize"])
+def test_build_both_compiles_application_then_every_installer(window, tmp_path, monkeypatch, mode, batch, after_build):
     combined, events = configure(window, tmp_path, monkeypatch, mode, batch)
+    close_after = after_build == "close"
     window.close_after_build.setChecked(close_after)
+    window.minimize_after_build.setChecked(after_build == "minimize")
     closes = []
+    minimizes = []
     original_close_app = window.close_app
+    original_minimize = window.showMinimized
+
+    def minimize():
+        assert not combined.active
+        assert not window.building
+        assert not window.installer_panel.finish_page.busy
+        assert len(combined.outputs) == (2 if batch else 1)
+        minimizes.append(True)
+        original_minimize()
 
     def close_app():
         assert not combined.active
@@ -125,6 +137,7 @@ def test_build_both_compiles_application_then_every_installer(window, tmp_path, 
         original_close_app()
 
     monkeypatch.setattr(window, "close_app", close_app)
+    monkeypatch.setattr(window, "showMinimized", minimize)
     monkeypatch.setattr(window, "_confirm_manual_close", lambda: pytest.fail("Automatic close prompted for confirmation"))
     combined.start_or_cancel()
     assert all(frame.isHidden() for frame in combined.configuration_cards)
@@ -141,6 +154,8 @@ def test_build_both_compiles_application_then_every_installer(window, tmp_path, 
     assert window._is_closing == close_after
     assert not window.building
     assert len(closes) == int(close_after)
+    assert len(minimizes) == int(after_build == "minimize")
+    assert window.isMinimized() == (after_build == "minimize")
     assert all(config.name == "My product" and config.version == "1.2" for kind, config in events if kind == "installer")
     assert not hasattr(window.installer_panel.files_page, "use_combined_build")
 
@@ -163,6 +178,49 @@ def test_standalone_installer_automatic_close_runs_normal_shutdown(window, monke
     assert not window.building
     assert not window.installer_panel.refresh_timer.isActive()
     assert not window.workflow_controller.timer.isActive()
+
+
+def test_standalone_installer_minimizes_only_after_worker_stops(window, monkeypatch):
+    window.set_build_mode("installer")
+    window.minimize_after_build.setChecked(True)
+    page = window.installer_panel.finish_page
+    page.worker = Mock()
+    page.worker.isRunning.return_value = True
+    window.installer_panel.on_build_busy(True)
+    page.on_success("Setup.exe")
+    assert not window.isMinimized()
+    monkeypatch.setattr(window, "close_app", lambda: pytest.fail("Minimize closed the app"))
+    page.worker.isRunning.return_value = False
+    page.on_stopped()
+    assert window.isMinimized()
+    assert not window.building
+    assert not window._is_closing
+
+
+def test_loading_conflicting_window_actions_matches_visible_toggle(window):
+    window.state_ctrl._write(window.state_ctrl.preferences_file_path(), {
+        "build_mode": "installer",
+        "close_after_build_enabled": True,
+        "minimize_after_build_enabled": True,
+    })
+    window.state_ctrl.load_state()
+    assert window.close_after_build.isChecked()
+    assert not window.minimize_after_build.isChecked()
+    assert not window.minimize_after_build_enabled
+    window.close_after_build.setChecked(False)
+    assert not window.minimize_after_build_enabled
+
+
+@pytest.mark.parametrize("closing_flag", ["_installer_close_pending", "_is_closing"])
+def test_combined_does_not_minimize_during_close(window, monkeypatch, closing_flag):
+    window.set_build_mode("combined")
+    window.minimize_after_build.setChecked(True)
+    monkeypatch.setattr(window, "showMinimized", lambda: pytest.fail("Closing app minimized"))
+    setattr(window, closing_flag, True)
+    try:
+        window.workflow_controller.combined.complete("Complete", success=True)
+    finally:
+        setattr(window, closing_flag, False)
 
 
 @pytest.mark.parametrize("custom_folders", [False, True])
@@ -286,11 +344,14 @@ def test_summary_path_colours_and_literal_text(window, tmp_path, location):
     check(combined.installer_summary, [], ["License: None", "Installer Python: Not configured"])
 
 
-def test_application_failure_never_starts_installer(window, tmp_path, monkeypatch):
+@pytest.mark.parametrize("after_build", ["close", "minimize"])
+def test_application_failure_never_starts_installer(window, tmp_path, monkeypatch, after_build):
     combined, events = configure(window, tmp_path, monkeypatch, fail_application=True)
-    window.close_after_build.setChecked(True)
+    window.close_after_build.setChecked(after_build == "close")
+    window.minimize_after_build.setChecked(after_build == "minimize")
     closes = []
     monkeypatch.setattr(window, "close_app", lambda: closes.append(True))
+    monkeypatch.setattr(window, "showMinimized", lambda: pytest.fail("Failed build minimized"))
     combined.start_or_cancel()
     wait_for(lambda: not combined.active)
     assert "failed" in combined.status.text().lower()
@@ -349,14 +410,17 @@ def test_combined_page_and_language_are_restored(window):
 
 
 @pytest.mark.parametrize("mode", ["python", "dotnet"])
-def test_cancel_during_application_never_builds_installer(window, tmp_path, monkeypatch, mode):
+@pytest.mark.parametrize("after_build", ["close", "minimize"])
+def test_cancel_during_application_never_builds_installer(window, tmp_path, monkeypatch, mode, after_build):
     import time
     from exe_builder.controllers.build_controller import BuildWorker
     from exe_builder.controllers.dotnet_publish_controller import DotnetPublishWorker
     combined, events = configure(window, tmp_path, monkeypatch, mode)
-    window.close_after_build.setChecked(True)
+    window.close_after_build.setChecked(after_build == "close")
+    window.minimize_after_build.setChecked(after_build == "minimize")
     closes = []
     monkeypatch.setattr(window, "close_app", lambda: closes.append(True))
+    monkeypatch.setattr(window, "showMinimized", lambda: pytest.fail("Cancelled build minimized"))
 
     def wait_for_cancel(worker):
         while not worker.cancel_requested.is_set():
@@ -389,12 +453,15 @@ def test_cancel_during_application_never_builds_installer(window, tmp_path, monk
     assert not closes
 
 
-def test_cancel_during_installer_keeps_previous_setup(window, tmp_path, monkeypatch):
+@pytest.mark.parametrize("after_build", ["close", "minimize"])
+def test_cancel_during_installer_keeps_previous_setup(window, tmp_path, monkeypatch, after_build):
     from exe_builder.installer.build_setup import BuildThread, BuildCancelled
     combined, _ = configure(window, tmp_path, monkeypatch)
-    window.close_after_build.setChecked(True)
+    window.close_after_build.setChecked(after_build == "close")
+    window.minimize_after_build.setChecked(after_build == "minimize")
     closes = []
     monkeypatch.setattr(window, "close_app", lambda: closes.append(True))
+    monkeypatch.setattr(window, "showMinimized", lambda: pytest.fail("Cancelled installer minimized"))
     target = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())[0][2].output
     target.write_bytes(b"previous installer")
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.Yes)
@@ -414,12 +481,15 @@ def test_cancel_during_installer_keeps_previous_setup(window, tmp_path, monkeypa
     assert not closes
 
 
-def test_later_installer_failure_preserves_completed_outputs(window, tmp_path, monkeypatch):
+@pytest.mark.parametrize("after_build", ["close", "minimize"])
+def test_later_installer_failure_preserves_completed_outputs(window, tmp_path, monkeypatch, after_build):
     from exe_builder.installer.build_setup import BuildThread
     combined, events = configure(window, tmp_path, monkeypatch, batch=True)
-    window.close_after_build.setChecked(True)
+    window.close_after_build.setChecked(after_build == "close")
+    window.minimize_after_build.setChecked(after_build == "minimize")
     closes = []
     monkeypatch.setattr(window, "close_app", lambda: closes.append(True))
+    monkeypatch.setattr(window, "showMinimized", lambda: pytest.fail("Failed installer minimized"))
     original = BuildThread.build
     attempts = []
 

@@ -23,6 +23,7 @@ from .source_paths import audit_sources
 from .setup_config import SetupConfig
 from .validation import PENDING, ValidationCoordinator
 from .setup_presets import PresetStore, capture_settings, restore_settings
+from exe_builder.ui.saved_setup_context_menu import SavedSetupContextMenu
 from exe_builder.ui.styles import (
     Colors, qcolor_name, build_mode_button_font, vertical_scrollbar_style,
     COMBO_BOX_STYLE, button_base,
@@ -161,6 +162,12 @@ class InstallerPanel(QWidget):
             dropdown.currentIndexChanged.connect(
                 lambda index, source=dropdown: self.sync_preset_selection(source, index))
             dropdown.activated.connect(self.activate_preset)
+        self.setup_context_menu = SavedSetupContextMenu(
+            self.preset_dropdown,
+            lambda row: self.preset_dropdown.itemData(row),
+            self.delete_setup,
+            lambda: self.finish_page.busy or self.host.building,
+        )
         self.preset_warning = QLabel()
         self.preset_warning.setFont(QFont("Rubik", 11, QFont.Bold))
         side.insertWidget(side.indexOf(self.nav), self.preset_warning)
@@ -672,11 +679,17 @@ class InstallerPanel(QWidget):
         return result == QMessageBox.StandardButton.Yes
 
     def delete_selected_setup(self):
-        preset_id = self.preset_dropdown.currentData()
+        self.delete_setup(self.preset_dropdown.currentData())
+
+    def delete_setup(self, preset_id):
         if not preset_id or self.finish_page.busy or self.host.building:
             return
-        if not self.confirm_delete_setup(self.preset_dropdown.currentText()):
+        index = self.preset_dropdown.findData(preset_id)
+        if index <= 0:
             return
+        if not self.confirm_delete_setup(self.preset_dropdown.itemText(index)):
+            return
+        selected_id = self.preset_dropdown.currentData()
         try:
             self.preset_store.delete(preset_id)
         except (OSError, ValueError) as error:
@@ -686,7 +699,7 @@ class InstallerPanel(QWidget):
         if self.active_preset_id == preset_id:
             self.active_preset_id = None
             self.active_preset_name = ""
-        self.refresh_presets()
+        self.refresh_presets(selected_id if selected_id != preset_id else self.active_preset_id)
         self.save_active_setup()
 
     def delete_all_setups(self):

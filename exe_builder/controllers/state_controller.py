@@ -117,6 +117,9 @@ class StateController:
             norm = lambda path: os.path.normpath(path) if path else ""
             for key, default in (("tooltips_enabled", True), ("close_after_build_enabled", True), ("minimize_after_build_enabled", True), ("open_output_dir_after_build_enabled", False), ("create_desktop_shortcut_after_build_enabled", False), ("pin_built_exe_after_build_enabled", False), ("run_built_app_after_build_enabled", False), ("suppress_exit_dialogue_enabled", False)):
                 setattr(app, key, preferences.get(key, default))
+            # Match the visible toggle when defaults or older preferences enable both.
+            if app.close_after_build_enabled:
+                app.minimize_after_build_enabled = False
             app.build_mode = preferences.get("build_mode", "python")
             app.combined_source_mode = preferences.get("combined_source_mode", app.build_mode if app.build_mode in ("python", "dotnet") else "python")
             app.guided_flow_enabled = True

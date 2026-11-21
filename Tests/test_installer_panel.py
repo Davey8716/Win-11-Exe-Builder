@@ -44,12 +44,13 @@ def panel(tmp_path):
 
 
 @pytest.mark.parametrize("outcome", ["success", "failure", "cancelled"])
-@pytest.mark.parametrize("close_after", [False, True])
+@pytest.mark.parametrize("after_build", ["none", "close", "minimize"])
 @pytest.mark.parametrize("combined_active", [False, True])
-def test_close_after_build_waits_for_successful_standalone_worker_stop(
-        panel, outcome, close_after, combined_active):
+def test_window_action_waits_for_successful_standalone_worker_stop(
+        panel, outcome, after_build, combined_active):
     host = panel.host
-    host.close_after_build_enabled = close_after
+    host.close_after_build_enabled = after_build == "close"
+    host.minimize_after_build_enabled = after_build == "minimize"
     host._is_closing = False
     host.workflow_controller.combined.active = combined_active
     page = panel.finish_page
@@ -62,6 +63,7 @@ def test_close_after_build_waits_for_successful_standalone_worker_stop(
     else:
         page.on_cancelled()
     host.close_app.assert_not_called()
+    host.showMinimized.assert_not_called()
     page.worker.isRunning.return_value = False
 
     def assert_stopped():
@@ -69,9 +71,26 @@ def test_close_after_build_waits_for_successful_standalone_worker_stop(
         assert host.building == combined_active
 
     host.close_app.side_effect = assert_stopped
+    host.showMinimized.side_effect = assert_stopped
     page.on_stopped()
     assert host.close_app.call_count == int(
-        outcome == "success" and close_after and not combined_active)
+        outcome == "success" and after_build == "close" and not combined_active)
+    assert host.showMinimized.call_count == int(
+        outcome == "success" and after_build == "minimize" and not combined_active)
+
+
+@pytest.mark.parametrize("closing_flag", ["_installer_close_pending", "_is_closing"])
+def test_standalone_installer_does_not_minimize_during_close(panel, closing_flag):
+    host = panel.host
+    host.close_after_build_enabled = False
+    host.minimize_after_build_enabled = True
+    host._is_closing = False
+    host.workflow_controller.combined.active = False
+    setattr(host, closing_flag, True)
+    panel.finish_page.outcome = "success"
+    panel.finish_page.on_stopped()
+    host.showMinimized.assert_not_called()
+    host.close_app.assert_not_called()
 
 
 def test_save_button_tracks_saved_settings(panel, monkeypatch, tmp_path):

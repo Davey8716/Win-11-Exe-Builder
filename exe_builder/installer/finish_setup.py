@@ -496,10 +496,12 @@ class FinishSetupPage(QWidget):
         combined = getattr(workflow, "combined", None)
         if (self.outcome == "success" and not self._cancelling
                 and getattr(combined, "active", False) is not True
-                and getattr(host, "close_after_build_enabled", False) is True
                 and not getattr(host, "_installer_close_pending", False)
                 and not getattr(host, "_is_closing", False)):
-            host.close_app()
+            if getattr(host, "close_after_build_enabled", False) is True:
+                host.close_app()
+            elif getattr(host, "minimize_after_build_enabled", False) is True:
+                host.showMinimized()
 
     def cancel_build(self):
         if self.busy:

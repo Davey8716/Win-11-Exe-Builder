@@ -32,6 +32,7 @@ from exe_builder.build.datetime_build_options import (
 )
 from exe_builder.controllers.environment_sync_controller import EnvironmentSyncController
 from exe_builder.ui.configuration_menu import ConfigurationMenu
+from exe_builder.ui.saved_setup_context_menu import SavedSetupContextMenu
 from exe_builder.ui.path_hover import attach_path_hovers
 from exe_builder.ui.clickable_path_label import ClickablePathLabel
 from exe_builder.ui.tooltips import attach_tooltips
@@ -1657,6 +1658,13 @@ class EXEBuilderApp(QWidget):
             self._activate_sidebar_build_setup
         )
         sidebar_layout.addWidget(self.python_sidebar_setup_dropdown)
+        self.python_setup_context_menu = SavedSetupContextMenu(
+            self.python_sidebar_setup_dropdown,
+            self._python_setup_context_target,
+            self._delete_build_setup,
+            lambda: self.building or self.environment_sync_controller.is_running,
+            SAVED_SETUP_DELETE_MENU_STYLE,
+        )
         sidebar_layout.addWidget(self.python_section_nav, 1)
 
         shell = QWidget()
@@ -2735,16 +2743,33 @@ class EXEBuilderApp(QWidget):
 
     def _delete_selected_build_setup(self):
         index = self.saved_build_setup_dropdown.currentIndex()
-        if index <= 0 or self.building or self.environment_sync_controller.is_running:
-            return
+        target = self._python_setup_context_target(index)
+        if target is not None:
+            self._delete_build_setup(target)
+
+    def _python_setup_context_target(self, index):
+        if index <= 0:
+            return None
         setup_index = self.saved_build_setup_dropdown.itemData(index)
-        if not isinstance(setup_index, int) or setup_index >= len(self.saved_build_setups):
+        if not isinstance(setup_index, int) or not 0 <= setup_index < len(self.saved_build_setups):
+            return None
+        return self.saved_build_setups[setup_index]
+
+    def _delete_build_setup(self, setup):
+        if self.building or self.environment_sync_controller.is_running:
             return
+        setup_index = next((i for i, item in enumerate(self.saved_build_setups)
+                            if item is setup), None)
+        if setup_index is None:
+            return
+        index = self.saved_build_setup_dropdown.findData(setup_index)
         if not self._confirm_delete_saved_build_setup(
             self.saved_build_setup_dropdown.itemText(index)
         ):
             return
         del self.saved_build_setups[setup_index]
+        if self._active_python_build_setup is setup:
+            self._active_python_build_setup = None
         self._populate_saved_build_setups()
         self.state_ctrl.save_python_state()
 
