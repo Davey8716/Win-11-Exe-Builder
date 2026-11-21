@@ -37,6 +37,4 @@ exe_builder/__pycache__/main.cpython-310.pyc
 *.cpython-313*.pyc
 *.pyc
 !.vscode/launch.json
-/.cache/ui-diagnostics/
-/.cache/diagnostics-tests*/
-/.cache/installer-background*/
+/.cache/
