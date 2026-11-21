@@ -41,6 +41,7 @@ class InstallerPanel(QWidget):
         self._saved_preset_settings = None
         self._restoring = False
         self._reachable = 0
+        self._section_revision = 0
         self._errors = [""] * 9
         self._validation_pending = True
         self.validation = ValidationCoordinator(self)
@@ -418,8 +419,6 @@ class InstallerPanel(QWidget):
         self._validation_pending = True
         self.python_version = ""
         self._build_error = PENDING
-        for button in self.continue_buttons:
-            button.setEnabled(False)
         self._render_validation()
 
     def section_errors(self):
@@ -544,7 +543,9 @@ class InstallerPanel(QWidget):
         self._render_validation()
         if purpose and purpose[0] == "restore":
             self.nav.setCurrentRow(self._reachable if purpose[1] else 1)
-        elif purpose and purpose[0] == "advance" and self._can_navigate(purpose[1] + 1):
+        elif (purpose and purpose[0] == "advance"
+              and purpose[2] == self._section_revision
+              and self._can_navigate(purpose[1] + 1)):
             self.nav.setCurrentRow(purpose[1] + 1)
         if purpose and purpose[0] == "build":
             self.finish_page.build_validated(result)
@@ -559,10 +560,13 @@ class InstallerPanel(QWidget):
             error = self._errors[i] if i < 9 else build_error
             available = i <= max(1, self._reachable)
             color = Colors.SUCCESS if not error and available else Colors.ERROR if available else Colors.MUTED_BORDER
-            if self._validation_pending and available and (i == 9 or i == self.nav.currentRow()):
+            # Keep the last validated border during background checks. Changing
+            # it to grey and back on every edit makes incomplete sections flash.
+            if self._validation_pending:
                 color = Colors.MUTED_BORDER
             style = f"QFrame#installerSection{i} {{ border: 2px solid {qcolor_name(color)}; border-radius: 6px; }}"
-            if self.frames[i].styleSheet() != style:
+            current_style = self.frames[i].styleSheet()
+            if (not self._validation_pending or not current_style) and current_style != style:
                 self.frames[i].setStyleSheet(style)
             item = self.nav.item(i)
             can_navigate = self._can_navigate(i)
@@ -573,8 +577,7 @@ class InstallerPanel(QWidget):
             if item.flags() != flags:
                 item.setFlags(flags)
             if i < 9:
-                can_continue = (not busy and not self._validation_pending
-                                and not error and available
+                can_continue = (not busy and not error and available
                                 and (i == 0 or self._can_navigate(i + 1)))
                 self.continue_buttons[i].setEnabled(can_continue)
                 self.sections[i][1].setEnabled(not busy)
@@ -596,20 +599,17 @@ class InstallerPanel(QWidget):
     def _can_navigate(self, index):
         if not 1 <= index < len(self.sections) or self.finish_page.busy:
             return False
-        current = self.pages.currentIndex()
-        if self._validation_pending:
-            return index <= current and index <= self._reachable
         if self._reachable == 0:
             return index <= 1
         return index <= self._reachable
 
     def advance(self, index):
-        if not 0 <= index < 9 or self._validation_pending or not self._can_navigate(index + 1):
+        if not 0 <= index < 9 or not self._can_navigate(index + 1):
             return
         if index == 0:
             self.load_selected_setup()
         else:
-            self.refresh(purpose=("advance", index))
+            self.refresh(purpose=("advance", index, self._section_revision))
 
     def show_section(self, index):
         current = self.pages.currentIndex()
@@ -629,6 +629,8 @@ class InstallerPanel(QWidget):
             diagnostics.end_switch(token)
 
     def _show_section(self, index):
+        if index != self.pages.currentIndex():
+            self._section_revision += 1
         self.pages.setCurrentIndex(index)
         self._render_validation()
         if index == 9 and not self.finish_page.busy:

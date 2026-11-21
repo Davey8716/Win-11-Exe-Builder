@@ -617,8 +617,12 @@ def test_unsynced_application_name_requires_manual_name(panel, tmp_path, monkeyp
     info.sync_exe_name.setChecked(False)
     assert info.name_input.text() == ""
     assert not info.name_input.isReadOnly()
-    assert not panel.continue_buttons[1].isEnabled()
+    assert panel.continue_buttons[1].isEnabled()
     assert not panel.finish_page.build_button.isEnabled()
+    panel.advance(1)
+    wait_validation(panel)
+    assert panel.pages.currentIndex() == 1
+    assert not panel.continue_buttons[1].isEnabled()
     info.name_input.setText(manual_name)
     panel.refresh()
     wait_validation(panel)
@@ -712,7 +716,7 @@ def test_unsynced_setup_filename_requires_manual_name(panel, tmp_path, monkeypat
 
     compiler.sync_exe_name.setChecked(False)
     assert compiler.filename_input.text() == ""
-    assert not panel.continue_buttons[8].isEnabled()
+    assert panel.continue_buttons[8].isEnabled()
     assert not panel.finish_page.build_button.isEnabled()
     compiler.filename_input.setText(manual_name)
     compiler.normalize_filename()
@@ -1124,15 +1128,34 @@ def test_ready_installer_has_no_redundant_ready_message(panel):
     assert panel.finish_page.status.text() == ""
 
 
-def test_build_validation_uses_neutral_colour_before_result(panel, tmp_path, monkeypatch):
+@pytest.mark.parametrize("ready", [False, True])
+def test_pending_validation_preserves_section_borders(panel, ready):
+    panel._errors[1] = None if ready else "Application name is required"
+    panel._render_validation()
+    borders = [frame.styleSheet() for frame in panel.frames]
+    can_continue = panel.continue_buttons[1].isEnabled()
+    assert qcolor_name(Colors.SUCCESS if ready else Colors.ERROR) in borders[1]
+
+    for _ in range(3):
+        panel._mark_validation_pending()
+        assert [frame.styleSheet() for frame in panel.frames] == borders
+        assert panel.continue_buttons[1].isEnabled() == can_continue
+
+    panel.refresh()
+    wait_validation(panel)
+    assert qcolor_name(Colors.ERROR) in panel.frames[1].styleSheet()
+
+
+def test_build_validation_preserves_border_and_uses_neutral_status(panel, tmp_path, monkeypatch):
     monkeypatch.setattr("exe_builder.installer.validation.probe_python", lambda python: "3.14.10")
     populate(panel, tmp_path)
     panel._reachable = 9
     panel.nav.setCurrentRow(9)
+    border = panel.frames[9].styleSheet()
     monkeypatch.setattr(panel.finish_page, "build_validated", Mock())
     panel.finish_page.build_button.click()
     assert panel._validation_pending
-    assert qcolor_name(Colors.MUTED_BORDER) in panel.frames[9].styleSheet()
+    assert panel.frames[9].styleSheet() == border
     assert qcolor_name(Colors.MUTED_BORDER) in panel.finish_page.status.styleSheet()
     wait_validation(panel)
     assert qcolor_name(Colors.SUCCESS) in panel.frames[9].styleSheet()
@@ -1478,6 +1501,7 @@ def test_sidebar_remains_responsive_during_slow_validation(panel, tmp_path, monk
     from PySide6.QtCore import QTimer, Qt
     from exe_builder.installer.setup_config import SetupConfig
 
+    monkeypatch.setattr("exe_builder.installer.validation.probe_python", lambda python: "3.14.10")
     populate(panel, tmp_path)
     original = SetupConfig.collect_files
     started = threading.Event()
@@ -1507,11 +1531,11 @@ def test_sidebar_remains_responsive_during_slow_validation(panel, tmp_path, monk
             assert time.perf_counter() - before < 0.5
             assert panel.pages.currentIndex() == index
         panel.nav.setCurrentRow(9)
-        assert panel.pages.currentIndex() == 1
-        assert panel.nav.currentRow() == 1
+        assert panel.pages.currentIndex() == 9
+        assert panel.nav.currentRow() == 9
         assert panel._validation_pending
         assert not panel.finish_page.build_button.isEnabled()
-        assert not panel.continue_buttons[1].isEnabled()
+        assert panel.continue_buttons[1].isEnabled()
         QTest.qWait(100)
         assert len(beats) >= 2
         wait_validation(panel)
