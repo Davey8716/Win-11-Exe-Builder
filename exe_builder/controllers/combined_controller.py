@@ -9,8 +9,8 @@ import tempfile
 
 from PySide6.QtCore import QFileSystemWatcher, QTimer, Qt
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QListWidget,
-    QListWidgetItem, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
+from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel,
+    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
     QVBoxLayout, QWidget, QScrollArea)
 
 from ..build.datetime_build_options import DATETIME_FORMAT_REGIONS
@@ -44,7 +44,13 @@ def file_stamp(path):
 
 
 def validate_combined(config, password, artifact, check):
-    result = validate_snapshot(config, password, artifact, check)
+    # Planned sibling folders are created only when their installer stage starts.
+    folder = Path(config.output_folder)
+    validation_config = replace(config, output_folder=str(folder.parent)) if not folder.exists() else config
+    result = validate_snapshot(validation_config, password, artifact, check)
+    result.config = config
+    result.output_path = str(config.output)
+    result.output_exists = config.output.exists()
     if result.build_error:
         return result
     try:
@@ -63,6 +69,11 @@ def validate_combined(config, password, artifact, check):
                 if is_frozen_self_target(target):
                     raise ValueError("Choose a separate application output folder when building this running builder.")
             for output in config.installer_outputs:
+                folder = Path(output).parent
+                if folder.exists() and not folder.is_dir():
+                    raise ValueError(f"Installer folder destination is a file: {folder}")
+                if len(folder.name) > 255:
+                    raise ValueError("Installer folder name is too long. Choose a shorter EXE name.")
                 if len(Path(output).name) > 255:
                     raise ValueError("Installer filename is too long. Choose a shorter setup filename.")
                 if Path(output).exists() and not Path(output).is_file():
@@ -71,7 +82,10 @@ def validate_combined(config, password, artifact, check):
                     raise ValueError("Save installers outside the generated application folders.")
             for parent in {str(Path(p).parent) for p in (*config.application_outputs, *config.installer_outputs)}:
                 check()
-                with tempfile.TemporaryFile(dir=parent):
+                probe_parent = Path(parent)
+                if not probe_parent.exists():
+                    probe_parent = probe_parent.parent
+                with tempfile.TemporaryFile(dir=probe_parent):
                     pass
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         result.build_error = str(error)
@@ -184,9 +198,9 @@ class CombinedController(QWidget):
             button.setFixedSize(*BUILD_ACTION_BUTTON_SIZE)
             button.setEnabled(False)
             button.setStyleSheet(build_disabled_button())
-        self.run_button.setToolTip("Run the installer selected in the build results.")
+        self.run_button.setToolTip("Run the most recently completed installer.")
         self.run_button.clicked.connect(self.run_setup)
-        self.folder_button.setToolTip("Open the folder containing the selected build result.")
+        self.folder_button.setToolTip("Open the folder containing the most recently completed output.")
         self.folder_button.clicked.connect(self.open_folder)
         actions = QHBoxLayout()
         actions.addStretch()
@@ -195,17 +209,10 @@ class CombinedController(QWidget):
         actions.addWidget(self.folder_button)
         actions.addStretch()
         layout.addLayout(actions)
-        self.results = QListWidget()
-        results_font = self.results.font()
-        results_font.setBold(True)
-        self.results.setFont(results_font)
-        self.results.setMaximumHeight(115)
-        self.results.hide()
+        self.latest_result = None
         self.result_watcher = QFileSystemWatcher(self)
         self.result_watcher.fileChanged.connect(self.update_result_actions)
         self.result_watcher.directoryChanged.connect(self.update_result_actions)
-        self.results.currentRowChanged.connect(self.update_result_actions)
-        layout.addWidget(self.results)
         self.details = QPlainTextEdit()
         self.details.setFont(QFont("Rubik", 12, QFont.Bold))
         self.details.setReadOnly(True)
@@ -322,7 +329,8 @@ class CombinedController(QWidget):
             target = Path(values["output"]) / name
             base = name + "_Setup" if sync[1] else config.filename
             filename = base if len(sequence) == 1 or sync[1] else base + "_" + name
-            plans.append((name, str(target), replace(config.with_executable_name(name), filename=filename)))
+            plans.append((name, str(target), replace(config.with_executable_name(name),
+                filename=filename, output_folder=str(target.with_name(name + " Installer")))))
         return plans
 
     def update_summary(self, context, source):
@@ -504,9 +512,9 @@ class CombinedController(QWidget):
             self.snapshot = context
             self.template = context[2]
             self.outputs = []
-            self.results.clear()
+            self.latest_result = None
+            self.update_result_actions()
             self.details.clear()
-            self.results.hide()
             self.show_build_logs()
             self.cancelled = False
             self.active = True
@@ -595,6 +603,7 @@ class CombinedController(QWidget):
                 name=Path(artifact.executable).stem if self.snapshot[4][0] else template.name)
             self.current_output = str(config.output)
             self.guard_output(config.output)
+            Path(config.output_folder).mkdir(exist_ok=True)
             self.status.setText(f"Creating installer {len(self.outputs) + 1}/{len(self.plans)}…")
             self.validation.request(config, False, None, ("payload",))
         except (OSError, ValueError) as error:
@@ -650,15 +659,11 @@ class CombinedController(QWidget):
                 self.app.showMinimized()
 
     def add_result(self, kind, path):
-        item = QListWidgetItem(f"{kind}: {path}")
-        item.setData(Qt.UserRole, (kind, path))
-        self.results.addItem(item)
-        self.results.show()
-        self.results.setCurrentItem(item)
+        self.latest_result = (kind, path)
+        self.update_result_actions()
 
     def selected_result(self):
-        item = self.results.currentItem()
-        return item.data(Qt.UserRole) if item else None
+        return self.latest_result
 
     @staticmethod
     def result_exists(path):

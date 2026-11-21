@@ -36,6 +36,8 @@ def test_combined_output_buttons_follow_selected_installer_on_disk(window, tmp_p
     monkeypatch.setattr(combined_controller.os, "startfile", launch)
     window.set_build_mode("combined")
     combined = window.workflow_controller.combined
+    from PySide6.QtWidgets import QListWidget
+    assert not combined.findChildren(QListWidget)
     for button in (combined.run_button, combined.folder_button):
         assert not button.isHidden()
         assert not button.isEnabled()
@@ -176,6 +178,11 @@ def test_build_both_compiles_application_then_every_installer(window, tmp_path, 
     assert [kind for kind, _ in events] == ["application"] * expected + ["installer"] * expected
     assert len(set(combined.outputs)) == expected
     assert all(Path(path).read_bytes() == b"MZsetup" for path in combined.outputs)
+    for kind, config in events:
+        if kind == "installer":
+            application_folder = Path(config.executable).parent
+            assert config.output.parent == application_folder.with_name(application_folder.name + " Installer")
+    assert window.installer_panel.compiler_page.output_folder_input.text() == str(tmp_path)
     assert window.build_mode == "combined"
     assert window._is_closing == close_after
     assert not window.building
@@ -184,6 +191,46 @@ def test_build_both_compiles_application_then_every_installer(window, tmp_path, 
     assert window.isMinimized() == (after_build == "minimize")
     assert all(config.name == "My product" and config.version == "1.2" for kind, config in events if kind == "installer")
     assert not hasattr(window.installer_panel.files_page, "use_combined_build")
+
+
+@pytest.mark.parametrize("mode", ["python", "dotnet"])
+def test_combined_readiness_does_not_create_installer_folder(window, tmp_path, monkeypatch, mode):
+    combined, _ = configure(window, tmp_path, monkeypatch, mode)
+    plans = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())
+    assert all(not config.output.parent.exists() for _, _, config in plans)
+
+
+@pytest.mark.parametrize("mode", ["python", "dotnet"])
+def test_combined_rejects_file_at_installer_folder(window, tmp_path, monkeypatch, mode):
+    combined, _ = configure(window, tmp_path, monkeypatch, mode)
+    folder = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())[0][2].output.parent
+    folder.write_bytes(b"keep this file")
+    combined.context = None
+    combined.refresh()
+    wait_for(lambda: not combined.pending_check)
+    assert not combined.start.isEnabled()
+    assert folder.read_bytes() == b"keep this file"
+
+
+def test_combined_reuses_installer_folder_and_opens_it(window, tmp_path, monkeypatch):
+    from exe_builder.controllers import combined_controller
+    combined, _ = configure(window, tmp_path, monkeypatch)
+    output = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())[0][2].output
+    output.parent.mkdir()
+    unrelated = output.parent / "notes.txt"
+    unrelated.write_text("keep")
+    output.write_bytes(b"old setup")
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.Yes)
+    launch = Mock()
+    monkeypatch.setattr(combined_controller.os, "startfile", launch)
+    combined.start_or_cancel()
+    wait_for(lambda: not combined.active)
+    assert combined.status.text().startswith("Complete"), combined.status.text()
+    assert output.read_bytes() == b"MZsetup"
+    assert unrelated.read_text() == "keep"
+    combined.folder_button.click()
+    combined.run_button.click()
+    assert [call.args for call in launch.call_args_list] == [(str(output.parent),), (str(output),)]
 
 
 def test_standalone_installer_automatic_close_runs_normal_shutdown(window, monkeypatch):
@@ -389,6 +436,7 @@ def test_application_failure_never_starts_installer(window, tmp_path, monkeypatc
 def test_upfront_overwrite_cancellation_does_not_compile(window, tmp_path, monkeypatch):
     combined, events = configure(window, tmp_path, monkeypatch)
     target = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())[0][2].output
+    target.parent.mkdir()
     target.write_bytes(b"previous installer")
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.No)
     combined.start_or_cancel()
@@ -489,6 +537,7 @@ def test_cancel_during_installer_keeps_previous_setup(window, tmp_path, monkeypa
     monkeypatch.setattr(window, "close_app", lambda: closes.append(True))
     monkeypatch.setattr(window, "showMinimized", lambda: pytest.fail("Cancelled installer minimized"))
     target = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())[0][2].output
+    target.parent.mkdir()
     target.write_bytes(b"previous installer")
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.Yes)
 

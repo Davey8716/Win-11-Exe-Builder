@@ -60,9 +60,14 @@ and automatically compiles its installer from the exact completed EXE and all it
 supporting files. No second build click or wizard confirmation is required.
 Build All first completes the application batch, then produces one installer per
 variant with distinct filenames. Completed outputs survive a later failure or cancellation.
+Combined builds place each installer in a clearly labelled sibling folder: an EXE
+at `Output\MyApp\MyApp.exe` gets its installer in
+`Output\MyApp Installer\`. Each batch variant gets its own installer folder.
+The standalone installer output setting is preserved and does not control combined builds.
 
-The combined page displays progress, logs and completed output paths, with Cancel,
-Open Output Folder and an explicit Run Installer action. It keeps the builder open and
+The combined page displays progress and logs, with Cancel,
+Open Output Folder and an explicit Run Installer action for the latest completed output.
+It keeps the builder open and
 suppresses global post-build launch, shortcut, pin, minimize and close actions for
 that run. Saved installer presets are not overwritten automatically. Normal
 application builds and standalone installer builds keep their separate actions.
