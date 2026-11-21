@@ -418,7 +418,6 @@ class InstallerPanel(QWidget):
         self._validation_pending = True
         self.python_version = ""
         self._build_error = PENDING
-        self.finish_page.build_button.setEnabled(False)
         for button in self.continue_buttons:
             button.setEnabled(False)
         self._render_validation()

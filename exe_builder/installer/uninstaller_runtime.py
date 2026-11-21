@@ -142,25 +142,37 @@ def removal_plan(record, roots=None):
     return files, sorted(set(directories), key=lambda p: len(p.parts), reverse=True)
 
 
-def remove_application(record, progress=lambda value: None, roots=None):
+class RemovalCancelled(Exception):
+    pass
+
+
+def remove_application(record, progress=lambda value: None, roots=None, *, check_cancelled=lambda: None):
+    check_cancelled()
     files, directories = removal_plan(record, roots)
     preserved = []
     for index, (path, digest) in enumerate(files):
+        check_cancelled()
         assert_no_links(path)
         if path.exists():
             if not path.is_file():
                 raise ValueError(f"A folder blocks removal of {path}")
+            actual = hashlib.sha256()
             with path.open("rb") as stream:
-                actual = hashlib.file_digest(stream, "sha256").hexdigest()
-            if actual == digest:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    check_cancelled()
+                    actual.update(chunk)
+            check_cancelled()
+            if actual.hexdigest() == digest:
                 path.unlink()
             else:
                 preserved.append(str(path))
         progress(int((index + 1) * 100 / max(1, len(files))))
     for directory in directories:
+        check_cancelled()
         assert_no_links(directory)
         if directory.exists() and not any(directory.iterdir()):
             directory.rmdir()
+    check_cancelled()
     return preserved
 
 
@@ -217,14 +229,21 @@ class RemovalTask(QThread):
     progress = Signal(int)
     succeeded = Signal(object)
     failed = Signal(str)
+    cancelled = Signal()
 
     def __init__(self, record, parent):
         super().__init__(parent)
         self.record = record
 
     def run(self):
+        def check_cancelled():
+            if self.isInterruptionRequested():
+                raise RemovalCancelled()
+
         try:
-            self.succeeded.emit(remove_application(self.record, self.progress.emit))
+            self.succeeded.emit(remove_application(self.record, self.progress.emit, check_cancelled=check_cancelled))
+        except RemovalCancelled:
+            self.cancelled.emit()
         except Exception as error:
             self.failed.emit(str(error))
 
@@ -258,7 +277,7 @@ class UninstallerWindow(QWidget):
         buttons = QHBoxLayout()
         buttons.addStretch()
         self.cancel = QPushButton("Cancel")
-        self.cancel.clicked.connect(self.close)
+        self.cancel.clicked.connect(self.cancel_or_close)
         buttons.addWidget(self.cancel)
         self.action = QPushButton("Uninstall")
         self.action.clicked.connect(self.start)
@@ -300,7 +319,6 @@ class UninstallerWindow(QWidget):
         self.busy = True
         self.heading.setText("Uninstalling " + self.record["name"])
         self.message.setText("Removing installed files and shortcuts…")
-        self.cancel.setEnabled(False)
         self.action.setEnabled(False)
         self.progress.setValue(0)
         self.progress.show()
@@ -308,7 +326,24 @@ class UninstallerWindow(QWidget):
         self.task.progress.connect(self.progress.setValue)
         self.task.succeeded.connect(self.succeeded)
         self.task.failed.connect(self.failed)
+        self.task.cancelled.connect(self.cancelled)
         self.task.start()
+
+    def cancel_or_close(self):
+        if not self.busy:
+            self.close()
+        elif self.cancel.isEnabled():
+            self.cancel.setEnabled(False)
+            self.message.setText("Stopping removal…")
+            self.task.requestInterruption()
+
+    def cancelled(self):
+        self.busy = False
+        self.heading.setText("Uninstall cancelled")
+        self.message.setText("Files already removed will stay removed. Click Retry to finish uninstalling.")
+        self.cancel.setEnabled(True)
+        self.action.setText("Retry")
+        self.action.setEnabled(True)
 
     def succeeded(self, preserved):
         try:
@@ -349,6 +384,7 @@ class UninstallerWindow(QWidget):
 
     def closeEvent(self, event):
         if self.busy:
+            self.cancel_or_close()
             event.ignore()
         else:
             if self.complete and not self.cleanup_signalled:

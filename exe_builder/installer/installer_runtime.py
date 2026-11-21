@@ -36,6 +36,10 @@ else:
 BUNDLE = Path(__file__).resolve().parent / "bundle"
 
 
+class InstallationCancelled(Exception):
+    pass
+
+
 def powershell():
     return str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe")
 
@@ -53,14 +57,17 @@ def verified_script(path, data):
             "& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString($b)))")
 
 
-def run_worker(script, job, directory, admin, progress=None):
-    if progress is None:
+def run_worker(script, job, directory, admin, progress=None, *, cancellation=None):
+    if progress is None and cancellation is None:
         return _run_worker(script, job, directory, admin)
     # Pre-create with the UI user's permissions so progress remains readable
     # when the installation worker runs under an elevated account.
     path = directory / "progress.txt"
     path.write_text("20", encoding="utf-8")
     job = dict(job, progress=str(path))
+    cancel_marker = directory / "cancel.requested"
+    if cancellation is not None:
+        job["cancel_marker"] = str(cancel_marker)
     stopped = threading.Event()
     last = 19
 
@@ -72,10 +79,19 @@ def run_worker(script, job, directory, admin, progress=None):
             return  # The worker may be in the middle of updating the file.
         if last < value <= 99:
             last = value
-            progress(value)
+            if progress is not None:
+                progress(value)
 
     def monitor():
+        sent_cancel = False
         while not stopped.wait(0.1):
+            if not sent_cancel and cancellation is not None and cancellation.is_set():
+                try:
+                    cancel_marker.touch()
+                except OSError:
+                    pass
+                else:
+                    sent_cancel = True
             read_progress()
 
     watcher = threading.Thread(target=monitor, name="install-progress", daemon=True)
@@ -149,6 +165,8 @@ def _run_worker(script, job, directory, admin):
     except ValueError as error:
         raise RuntimeError("Installation worker returned an invalid result.") from error
     if not status["success"]:
+        if status.get("cancelled") is True:
+            raise InstallationCancelled()
         raise RuntimeError(status["error"])
 
 
@@ -169,6 +187,7 @@ def validate_archive(data, manifest):
 class Task(QThread):
     success = Signal(object)
     failure = Signal(str)
+    cancelled = Signal()
     progress = Signal(int)
 
     def __init__(self, action, parent=None, *, report_progress=False):
@@ -180,6 +199,8 @@ class Task(QThread):
         try:
             result = self.action(self.progress.emit) if self.report_progress else self.action()
             self.success.emit(result)
+        except InstallationCancelled:
+            self.cancelled.emit()
         except Exception as error:
             self.failure.emit(str(error))
 
@@ -386,6 +407,7 @@ class InstallPage(QWizardPage):
 
     def initializePage(self):
         self.done = False
+        self.cancel_requested = threading.Event()
         self.progress.setValue(0)
         try:
             action = self.owner.install_action()
@@ -395,12 +417,13 @@ class InstallPage(QWizardPage):
             return
         self.owner.installing = True
         self.owner.button(QWizard.WizardButton.BackButton).setEnabled(False)
-        self.owner.button(QWizard.WizardButton.CancelButton).setEnabled(False)
+        self.owner.button(QWizard.WizardButton.CancelButton).setEnabled(True)
         self.status.setText("Installing files, shortcuts, and uninstall information...")
         self.task = Task(action, self, report_progress=True)
         self.task.progress.connect(self.progress.setValue)
         self.task.success.connect(self.success)
         self.task.failure.connect(self.failure)
+        self.task.cancelled.connect(self.cancelled)
         self.task.finished.connect(self.stopped)
         self.task.start()
 
@@ -416,6 +439,16 @@ class InstallPage(QWizardPage):
     def failure(self, message):
         self.progress.setValue(0)
         self.status.setText("Installation failed: " + message + "\nGo Back to change settings and retry.")
+
+    def request_cancel(self):
+        if not self.cancel_requested.is_set():
+            self.cancel_requested.set()
+            self.owner.button(QWizard.WizardButton.CancelButton).setEnabled(False)
+            self.status.setText("Cancelling installation and restoring files…")
+
+    def cancelled(self):
+        self.progress.setValue(0)
+        self.status.setText("Installation cancelled. Changes were rolled back. Go Back to retry.")
 
     def stopped(self):
         self.owner.installing = False
@@ -559,7 +592,11 @@ class InstallerWizard(QWizard):
                    user_programs=str(Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs"),
                    user_desktop=self.user_desktop())
 
+        cancellation = self.install_page.cancel_requested
+
         def action(progress=lambda value: None):
+            if cancellation.is_set():
+                raise InstallationCancelled()
             progress(1)
             if self.archive is None:
                 self.archive = self.read_payload()
@@ -574,7 +611,10 @@ class InstallerWizard(QWizard):
                                              if self.manifest.get("uninstaller", {}).get("enabled", True) else ""),
                            result=str(directory / "result.json"))
                 progress(20)
-                run_worker(BUNDLE / "install_worker.ps1", job, directory, job["mode"] == "admin", progress)
+                if cancellation.is_set():
+                    raise InstallationCancelled()
+                run_worker(BUNDLE / "install_worker.ps1", job, directory, job["mode"] == "admin", progress,
+                           cancellation=cancellation)
 
         return action
 
@@ -593,6 +633,9 @@ class InstallerWizard(QWizard):
                 QMessageBox.warning(self, "Could not start application", str(error))
 
     def reject(self):
+        if self.installing:
+            self.install_page.request_cancel()
+            return
         task = getattr(getattr(self, "password_page", None), "task", None)
         if not self.installing and not (task and task.isRunning()):
             super().reject()
@@ -600,6 +643,8 @@ class InstallerWizard(QWizard):
     def closeEvent(self, event):
         task = getattr(getattr(self, "password_page", None), "task", None)
         if self.installing or (task and task.isRunning()):
+            if self.installing:
+                self.install_page.request_cancel()
             event.ignore()
         else:
             super().closeEvent(event)

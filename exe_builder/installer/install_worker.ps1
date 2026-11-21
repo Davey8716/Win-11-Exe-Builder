@@ -12,6 +12,12 @@ $memory = $null
 $zip = $null
 $backupRoot = $null
 
+function Check-Cancellation {
+    if ($job.cancel_marker -and [IO.File]::Exists($job.cancel_marker)) {
+        throw [OperationCanceledException]::new('Installation cancelled.')
+    }
+}
+
 function Report-Progress([int]$percent) {
     if ($job.progress) {
         # Progress reporting must never interrupt installation or rollback.
@@ -78,6 +84,7 @@ function Make-Shortcut([string]$path, [string]$target, [string]$arguments, [stri
 }
 
 try {
+    Check-Cancellation
     Add-Type -AssemblyName System.IO.Compression
     $destination = [IO.Path]::GetFullPath($job.destination).TrimEnd('\')
     if ($destination -eq [IO.Path]::GetPathRoot($destination).TrimEnd('\')) { throw 'Choose a dedicated application folder.' }
@@ -151,7 +158,9 @@ try {
     [long]$installedBytes = 0
     foreach ($entry in $zip.Entries) { $totalBytes += $entry.Length }
     Report-Progress 25
+    $buffer = New-Object byte[] 1048576
     foreach ($entry in $zip.Entries) {
+        Check-Cancellation
         $relative = $entry.FullName.Replace('/', '\')
         $target = [IO.Path]::GetFullPath((Join-Path $destination $relative))
         if (!$target.StartsWith($destination + '\', [StringComparison]::OrdinalIgnoreCase) -or
@@ -162,7 +171,13 @@ try {
         $seen[$target] = $true
         $stream = $entry.Open()
         $contents = New-Object IO.MemoryStream
-        try { $stream.CopyTo($contents); $fileBytes = $contents.ToArray() }
+        try {
+            while (($count = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                Check-Cancellation
+                $contents.Write($buffer, 0, $count)
+            }
+            $fileBytes = $contents.ToArray()
+        }
         finally { $stream.Dispose(); $contents.Dispose() }
         if ((Hash-Bytes $fileBytes) -ne $expected[$entry.FullName]) { throw 'Damaged application file.' }
         Write-Managed $target $fileBytes
@@ -172,6 +187,7 @@ try {
     }
     if ($seen.Count -ne $expected.Count) { throw 'Missing application files.' }
     Report-Progress 80
+    Check-Cancellation
     if ($uninstaller.enabled) {
         $uninstallBytes = [IO.File]::ReadAllBytes($job.uninstaller_path)
         if ((Hash-Bytes $uninstallBytes) -ne $job.uninstaller_hash) { throw 'Uninstaller was changed or damaged.' }
@@ -194,6 +210,7 @@ try {
     }
     $legacy = Join-Path $metadata 'uninstall.ps1'
     Report-Progress 85
+    Check-Cancellation
     if (Test-Path -LiteralPath $legacy) { Save-Original $legacy; [IO.File]::Delete($legacy) }
     $exe = Join-Path $destination $manifest.executable
     $safeName = ($manifest.name -replace '[<>:"/\\|?*\x00-\x1f]', '_').TrimEnd('.', ' ')
@@ -236,6 +253,7 @@ try {
         Make-Shortcut (Join-Path $desktop ($safeName + '.lnk')) $exe '' $destination
     }
     Report-Progress 90
+    Check-Cancellation
     $registryTouched = $true
     if ($uninstaller.enabled -and $uninstaller.register) {
     [void](New-Item -Path $registry -Force)
@@ -254,10 +272,12 @@ try {
         uninstaller_filename=$uninstallName}
     Write-Managed $recordPath ($utf8.GetBytes(($record | ConvertTo-Json -Depth 12)))
     Report-Progress 98
+    Check-Cancellation
     # Mark success before deleting backups; if the result cannot be written we roll back.
     [IO.File]::WriteAllText($job.result, '{"success":true}', $utf8)
 } catch {
     $message = $_.Exception.Message
+    $cancelled = $_.Exception -is [OperationCanceledException]
     $rollbackErrors = New-Object 'System.Collections.Generic.List[string]'
     for ($i = $backups.Count - 1; $i -ge 0; $i--) {
         $item = $backups[$i]
@@ -279,7 +299,7 @@ try {
         } catch { $rollbackErrors.Add($_.Exception.Message) }
     }
     if ($rollbackErrors.Count) { $message += " Rollback needs attention: " + ($rollbackErrors -join '; ') }
-    [IO.File]::WriteAllText($job.result, (@{success=$false; error=$message} | ConvertTo-Json), $utf8)
+    [IO.File]::WriteAllText($job.result, (@{success=$false; error=$message; cancelled=($cancelled -and !$rollbackErrors.Count)} | ConvertTo-Json), $utf8)
 } finally {
     if ($zip) { $zip.Dispose() }
     if ($memory) { $memory.Dispose() }

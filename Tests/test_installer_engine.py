@@ -141,6 +141,27 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(values, sorted(set(values)))
         self.assertEqual(values[-1], 98)
 
+        # Ask the real worker to stop after it has written the replacement and record.
+        import threading
+        cancellation = threading.Event()
+        previous = b"previous application"
+        (destination / "App.exe").write_bytes(previous)
+        manifest["app_id"] = str(uuid.uuid4())
+        script_path.write_text(script.replace(
+            "Report-Progress 98",
+            "Report-Progress 98\n"
+            "    for ($i = 0; $i -lt 50; $i++) { Check-Cancellation; Start-Sleep -Milliseconds 100 }"),
+            encoding="utf-8")
+
+        def cancel_at_commit(value):
+            if value == 98:
+                cancellation.set()
+
+        with self.assertRaises(runtime.InstallationCancelled):
+            runtime.run_worker(script_path, job, self.root, False, cancel_at_commit, cancellation=cancellation)
+        self.assertEqual((destination / "App.exe").read_bytes(), previous)
+        self.assertFalse((metadata / manifest["app_id"] / "install.json").exists())
+
     def test_file_mapping_conflicts_links_and_output_protection(self):
         assets = self.root / "assets"
         assets.mkdir()
@@ -428,6 +449,39 @@ class SetupTests(unittest.TestCase):
         wizard.back()
         self.assertEqual(wizard.currentPage().title(), "Ready to install")
         wizard.close()
+
+    def test_cancel_button_requests_install_cancellation(self):
+        from PySide6.QtWidgets import QWizard
+        manifest = self.config.manifest()
+        manifest.update(security={}, documents={}, files={}, mode="lowest")
+        wizard = runtime.InstallerWizard(manifest)
+        page = wizard.install_page
+
+        def action(progress):
+            if page.cancel_requested.wait(5):
+                raise runtime.InstallationCancelled()
+            raise RuntimeError("Cancel was not requested")
+
+        wizard.install_action = lambda: action
+        wizard.show()
+        try:
+            for _ in range(3):
+                wizard.next()
+            self.assertIs(wizard.currentPage(), page)
+            cancel = wizard.button(QWizard.WizardButton.CancelButton)
+            self.assertTrue(cancel.isEnabled())
+            cancel.click()
+            self.assertTrue(page.cancel_requested.is_set())
+            self.assertTrue(page.task.wait(5000))
+            APP.processEvents()
+            self.assertIn("Installation cancelled", page.status.text())
+            self.assertTrue(wizard.button(QWizard.WizardButton.BackButton).isEnabled())
+        finally:
+            if page.task and page.task.isRunning():
+                page.cancel_requested.set()
+                page.task.wait(5000)
+            APP.processEvents()
+            wizard.close()
 
 
 def integration():

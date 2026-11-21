@@ -74,6 +74,27 @@ class UninstallerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             read_record(path)
 
+    def test_cancelled_uninstall_stops_removing_files_and_can_retry(self):
+        from exe_builder.installer.uninstaller_runtime import RemovalCancelled
+
+        cancelled = False
+
+        def cancel_after_first_file(_):
+            nonlocal cancelled
+            cancelled = True
+
+        def check_cancelled():
+            if cancelled:
+                raise RemovalCancelled()
+
+        with self.assertRaises(RemovalCancelled):
+            remove_application(self.record, cancel_after_first_file, roots=[self.menu],
+                               check_cancelled=check_cancelled)
+        self.assertFalse((self.destination / "app.exe").exists())
+        self.assertTrue(self.shortcut.exists())
+        remove_application(self.record, roots=[self.menu])
+        self.assertFalse(self.shortcut.exists())
+
     def test_locked_file_remains_retryable(self):
         path = self.destination / "app.exe"
         with path.open("rb"):

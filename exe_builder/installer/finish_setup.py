@@ -361,7 +361,7 @@ class FinishSetupPage(QWidget):
         run_style = filled_button(Colors.SUCCESS) if self.run_button.isEnabled() else build_disabled_button()
         if self.run_button.styleSheet() != run_style:
             self.run_button.setStyleSheet(run_style)
-        style = filled_button(Colors.TITLE_BG if self.busy else Colors.SUCCESS) if self.busy or ready else build_disabled_button()
+        style = filled_button(Colors.ERROR if self.busy else Colors.SUCCESS) if self.busy or ready else build_disabled_button()
         if self.build_button.styleSheet() != style:
             self.build_button.setStyleSheet(style)
         self.save_button.setEnabled(
