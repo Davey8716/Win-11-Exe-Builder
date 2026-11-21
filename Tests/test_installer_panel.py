@@ -24,11 +24,15 @@ def wait_validation(panel):
 
 @pytest.fixture
 def panel(tmp_path):
+    from exe_builder.ui.configuration_folder import ConfigurationFolderController
     app = QApplication.instance() or QApplication([])
     host = Mock(building=False, build_mode="installer", _installer_close_pending=False,
                 python_interpreter_path=sys.executable)
     host.python_entry_input = QLineEdit(sys.executable)
     host.state_ctrl._state_dir.return_value = str(tmp_path / "state")
+    host.configuration_master_folder = str(tmp_path)
+    host.configuration_menu_btn.busy.return_value = False
+    host.configuration_menu_btn.folder_controller = ConfigurationFolderController(host)
     host.python_entry_input.textChanged.connect(lambda text: setattr(host, "python_interpreter_path", text))
     widget = InstallerPanel(host, PresetStore(tmp_path / "presets"))
     widget.compiler_page.python_input.setText(sys.executable)
@@ -1809,7 +1813,6 @@ def test_installer_delete_all_menu_and_busy_backup_guards(panel, monkeypatch, tm
 
 
 def test_installer_backup_preserves_draft_selection_and_layout(panel, tmp_path, monkeypatch):
-    from exe_builder.installer import panel as panel_module
     source = tmp_path / "backup-app.exe"
     source.touch()
     panel.files_page.executable_input.setText(str(source))
@@ -1817,10 +1820,10 @@ def test_installer_backup_preserves_draft_selection_and_layout(panel, tmp_path, 
     panel.refresh_presets(preset['id'])
     panel.info_page.name_input.setText('Unsaved draft')
     before = capture_settings(panel)
-    path = tmp_path / 'setups.json'
-    monkeypatch.setattr(panel_module.QFileDialog, 'getSaveFileName', lambda *args: (str(path), ''))
     panel.export_setups()
-    monkeypatch.setattr(panel_module.QFileDialog, 'getOpenFileName', lambda *args: (str(path), ''))
+    path = next(tmp_path.glob('installer_configurations_*.json'))
+    # The isolated panel host is a mock, so bypass dialog construction here.
+    monkeypatch.setattr(panel.host.configuration_menu_btn.folder_controller, 'import_path', lambda *args: str(path))
     panel.finish_page.import_setups_button.click()
     assert capture_settings(panel) == before
     assert panel.preset_dropdown.currentData() == preset['id']
@@ -1872,7 +1875,7 @@ def test_installer_backup_io_errors_and_partial_delete(panel, tmp_path, monkeypa
     panel.active_preset_id = preset['id']
     panel.active_preset_name = preset['name']
     panel.import_setups(tmp_path / 'missing.json')
-    assert 'Could not import' in panel.finish_page.save_status.text()
+    panel.host.configuration_menu_btn.show_result.assert_called_once()
     with pytest.raises(OSError):
         panel.preset_store.export_setups(tmp_path / 'missing' / 'backup.json')
     corrupt = panel.preset_store.root / 'corrupt.json'

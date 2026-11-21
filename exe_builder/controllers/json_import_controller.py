@@ -82,6 +82,9 @@ class JsonImportController(QObject):
     # -------------------------------
     def load_json(self, path):
         app = self.app
+        path = app.configuration_menu_btn.folder_controller.import_path("python", path)
+        if not path:
+            return
 
         try:
             with open(path, "r", encoding="utf-8") as f:

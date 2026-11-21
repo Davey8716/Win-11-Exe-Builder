@@ -6,12 +6,14 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMenu, QMessageBox, QPushButton
 
 from exe_builder.ui.styles import button_base
+from exe_builder.ui.configuration_folder import ConfigurationFolderController
 
 
 class ConfigurationMenu(QPushButton):
     def __init__(self, host):
         super().__init__("Configurations")
         self.host = host
+        self.folder_controller = ConfigurationFolderController(host)
         self.setObjectName("configurationMenuButton")
         self.setAccessibleName("Configuration import and export")
         self.setToolTip("Import or export saved configurations. Drop a Python or Installer JSON backup here to import it.")
@@ -34,6 +36,11 @@ class ConfigurationMenu(QPushButton):
                 self.actions_by_builder[builder, operation] = action
             if builder == "python":
                 self.backup_menu.addSeparator()
+        self.backup_menu.addSeparator()
+        self.open_folder_action = self.backup_menu.addAction("Open configuration folder")
+        self.change_folder_action = self.backup_menu.addAction("Change configuration folder…")
+        self.open_folder_action.triggered.connect(self.folder_controller.open_folder)
+        self.change_folder_action.triggered.connect(lambda: self.folder_controller.configure())
         self.setMenu(self.backup_menu)
         self.backup_menu.aboutToShow.connect(self.refresh_actions)
         self.refresh_timer = QTimer(self)
@@ -50,6 +57,10 @@ class ConfigurationMenu(QPushButton):
     def refresh_actions(self):
         busy = self.busy()
         self.setEnabled(not busy)
+        self.open_folder_action.setEnabled(not busy)
+        self.change_folder_action.setEnabled(not busy)
+        folder = self.folder_controller.folder or "Not configured"
+        self.setToolTip(f"Import or export saved configurations.\nMaster folder: {folder}")
         panel = getattr(self.host, "installer_panel", None)
         for (builder, operation), action in self.actions_by_builder.items():
             available = bool(panel) if builder == "installer" else True

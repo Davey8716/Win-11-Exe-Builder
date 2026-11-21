@@ -96,6 +96,8 @@ class StateController:
         python_data = self._read(self.python_state_file_path())
         csharp_data = self._read(self.csharp_state_file_path())
         preferences = self._read(self.preferences_file_path())
+        folder = preferences.get("configuration_master_folder", "")
+        app.configuration_master_folder = folder if isinstance(folder, str) else ""
         app.state_data = python_data
         app.csharp_state_data = csharp_data
         saved_setups = python_data.get("saved_build_setups", [])
@@ -227,7 +229,7 @@ class StateController:
 
     def save_preferences(self):
         app = self.app
-        self._write(self.preferences_file_path(), {key: getattr(app, key, default) for key, default in (("tooltips_enabled", True), ("close_after_build_enabled", True), ("minimize_after_build_enabled", True), ("open_output_dir_after_build_enabled", False), ("create_desktop_shortcut_after_build_enabled", False), ("pin_built_exe_after_build_enabled", False), ("run_built_app_after_build_enabled", False), ("suppress_exit_dialogue_enabled", False), ("build_mode", "python"), ("combined_source_mode", "python"))})
+        self._write(self.preferences_file_path(), {key: getattr(app, key, default) for key, default in (("configuration_master_folder", ""), ("tooltips_enabled", True), ("close_after_build_enabled", True), ("minimize_after_build_enabled", True), ("open_output_dir_after_build_enabled", False), ("create_desktop_shortcut_after_build_enabled", False), ("pin_built_exe_after_build_enabled", False), ("run_built_app_after_build_enabled", False), ("suppress_exit_dialogue_enabled", False), ("build_mode", "python"), ("combined_source_mode", "python"))})
 
     def save_python_state(self):
         app = self.app; norm = lambda path: os.path.normpath(path) if path else ""; existing = self._read(self.python_state_file_path())

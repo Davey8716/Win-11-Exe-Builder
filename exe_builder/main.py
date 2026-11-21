@@ -2083,12 +2083,7 @@ class EXEBuilderApp(QWidget):
         )
 
     def _export_saved_build_setups(self, mode):
-        title = "Export Python Saved Configurations" if mode == "python" else "Export C# Saved Configurations"
-        default_name = f"{mode}_exe_builder_saved_setups.json"
-        path, _ = QFileDialog.getSaveFileName(
-            self, title, os.path.join(os.path.expanduser("~"), default_name),
-            "JSON Files (*.json)",
-        )
+        path = self.configuration_menu_btn.folder_controller.export_path(mode)
         if not path:
             return
         if not path.lower().endswith(".json"):
@@ -2104,7 +2099,7 @@ class EXEBuilderApp(QWidget):
             "saved_setups": setups,
         }
         try:
-            with open(path, "w", encoding="utf-8") as handle:
+            with open(path, "x", encoding="utf-8") as handle:
                 json.dump(payload, handle, indent=4)
         except OSError as exc:
             self._set_saved_setup_backup_status(
@@ -2112,16 +2107,12 @@ class EXEBuilderApp(QWidget):
             )
             return
         self._set_saved_setup_backup_status(
-            mode, f"Exported {len(setups)} saved configuration{'s' if len(setups) != 1 else ''}.",
+            mode, f"Exported {len(setups)} saved configuration{'s' if len(setups) != 1 else ''}.\nSaved to: {path}",
             Colors.SUCCESS,
         )
 
     def _import_saved_build_setups(self, mode, path=None):
-        if path is None:
-            title = "Import Python Saved Configurations" if mode == "python" else "Import C# Saved Configurations"
-            path, _ = QFileDialog.getOpenFileName(
-                self, title, "", "JSON Files (*.json)"
-            )
+        path = self.configuration_menu_btn.folder_controller.import_path(mode, path)
         if not path:
             return
         try:
@@ -4360,6 +4351,7 @@ def main():
     window = EXEBuilderApp()
     window.show()
     apply_native_title_bar_style(window)
+    QTimer.singleShot(0, window.configuration_menu_btn.folder_controller.ensure_folder)
     return app.exec()
 
 

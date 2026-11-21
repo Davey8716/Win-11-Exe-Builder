@@ -338,6 +338,13 @@ For PyInstaller onedir output, the generated EXE and its `_internal` folder must
 Saved Python/C# setup backups now export version 2, including naming mode and the
 Python application type. Version 1 backups remain importable with automatic folder
 naming and Windowed defaults. Legacy Trim-only C# setups enable Self-contained.
+On startup, a small themed wizard asks you to choose a master configuration folder
+if one is not configured. All configuration exports save dated JSON backups there;
+imports and configuration drag-and-drop accept backups directly inside that folder.
+Copy older backups into the folder before importing them. Use **Configurations →
+Open configuration folder** or **Change configuration folder** to manage the location.
+Changing the folder leaves existing backups in place. The folder preference survives
+restarts; internal application state and installer presets keep their usual locations.
 Installer interpreter paths stay in machine-local state, outside installer presets.
 Installer Builder also remembers the open saved setup in machine-local state and
 reloads its saved settings after restart. Unsaved edits and passwords are not restored.

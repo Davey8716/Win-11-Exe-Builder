@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QPlainTextEdit, QTextEdit, QProgressBar, QPushButton, QRadioButton,
     QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
-    QSizePolicy, QMessageBox, QMenu, QFileDialog,
+    QSizePolicy, QMessageBox, QMenu,
 )
 
 from .theme import installer_stylesheet
@@ -735,17 +735,14 @@ class InstallerPanel(QWidget):
     def export_setups(self):
         if self.finish_page.busy or self.host.building:
             return
-        from pathlib import Path
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Export Installer Saved Configurations",
-            str(Path.home() / "installer_builder_saved_setups.json"), "JSON Files (*.json)")
+        path = self.host.configuration_menu_btn.folder_controller.export_path("installer")
         if not path:
             return
         if not path.lower().endswith(".json"):
             path += ".json"
         try:
             exported, skipped = self.preset_store.export_setups(path)
-            message = f"Exported {exported} saved configuration(s)."
+            message = f"Exported {exported} saved configuration(s).\nSaved to: {path}"
             if skipped:
                 message += f" Skipped {skipped} unreadable configuration(s)."
         except (OSError, ValueError) as error:
@@ -755,9 +752,7 @@ class InstallerPanel(QWidget):
     def import_setups(self, path=None):
         if self.finish_page.busy or self.host.building:
             return
-        if path is None:
-            path, _ = QFileDialog.getOpenFileName(
-                self, "Import Installer Saved Configurations", "", "JSON Files (*.json)")
+        path = self.host.configuration_menu_btn.folder_controller.import_path("installer", path)
         if not path:
             return
         selected_id = self.preset_dropdown.currentData()

@@ -126,6 +126,7 @@ def test_fresh_application_shared_header_and_feedback(monkeypatch, tmp_path, imp
     window = EXEBuilderApp()
     window.show()
     button = window.configuration_menu_btn
+    button.folder_controller.set_folder(str(tmp_path))
     results = []
     monkeypatch.setattr(button, "show_result", results.append)
 
@@ -133,8 +134,11 @@ def test_fresh_application_shared_header_and_feedback(monkeypatch, tmp_path, imp
         if import_method == "drop":
             assert drop(button, [path])
         else:
-            from PySide6.QtWidgets import QFileDialog
-            monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args: (str(path), ""))
+            from exe_builder.ui.configuration_folder import ConfigurationImportPicker
+            def select(picker):
+                picker.path = str(path)
+                return 1
+            monkeypatch.setattr(ConfigurationImportPicker, "exec", select)
             button.actions_by_builder[builder, "import"].trigger()
 
     try:
@@ -276,6 +280,7 @@ def test_fresh_application_shared_header_and_feedback(monkeypatch, tmp_path, imp
         app.processEvents()
     reopened = EXEBuilderApp()
     try:
+        assert reopened.configuration_master_folder == str(tmp_path.resolve())
         panel = reopened.installer_panel
         settle_sources()
         panel.check_sources()

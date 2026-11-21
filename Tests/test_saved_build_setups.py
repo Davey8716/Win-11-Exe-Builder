@@ -447,7 +447,7 @@ def test_export_import_saved_setups_are_portable_and_mode_specific(monkeypatch, 
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
 
     from PySide6.QtCore import QTimer
-    from PySide6.QtWidgets import QApplication, QFileDialog
+    from PySide6.QtWidgets import QApplication
     from exe_builder.controllers.activation_controller import ActivationController
     from exe_builder.ui.styles import Colors, qcolor_name
 
@@ -481,21 +481,18 @@ def test_export_import_saved_setups_are_portable_and_mode_specific(monkeypatch, 
             source = tmp_path / (key + ".source")
             source.touch()
             setup[key] = str(source)
-    python_backup = tmp_path / "python-setups.json"
-    dotnet_backup = tmp_path / "dotnet-setups.json"
     app = QApplication.instance() or QApplication([])
     window = EXEBuilderApp()
+    window.configuration_menu_btn.folder_controller.set_folder(str(tmp_path))
     try:
         scheduled_resets = []
         monkeypatch.setattr(
             QTimer, "singleShot",
             lambda milliseconds, callback: scheduled_resets.append((milliseconds, callback)),
         )
-        monkeypatch.setattr(
-            QFileDialog, "getSaveFileName", lambda *_args: (str(python_backup), "")
-        )
         window.saved_build_setups = [python_setup]
         window._export_saved_build_setups("python")
+        python_backup = next(tmp_path.glob("python_configurations_*.json"))
         payload = json.loads(python_backup.read_text(encoding="utf-8"))
         assert payload == {
             "format": "win11-exe-builder-saved-setups",
@@ -505,9 +502,12 @@ def test_export_import_saved_setups_are_portable_and_mode_specific(monkeypatch, 
         }
 
         window.saved_build_setups = []
-        monkeypatch.setattr(
-            QFileDialog, "getOpenFileName", lambda *_args: (str(python_backup), "")
-        )
+        from exe_builder.ui.configuration_folder import ConfigurationImportPicker
+        selected_backup = python_backup
+        def select(picker):
+            picker.path = str(selected_backup)
+            return 1
+        monkeypatch.setattr(ConfigurationImportPicker, "exec", select)
         window._import_saved_build_setups("python")
         assert window.saved_build_setups == [normalize_setup(python_setup, "python")]
         assert window.python_sidebar_setup_dropdown.count() == window.saved_build_setup_dropdown.count() == 2
@@ -519,19 +519,15 @@ def test_export_import_saved_setups_are_portable_and_mode_specific(monkeypatch, 
         scheduled_resets[-1][1]()
         assert python_refreshes == [True]
 
-        monkeypatch.setattr(
-            QFileDialog, "getSaveFileName", lambda *_args: (str(dotnet_backup), "")
-        )
         window.saved_dotnet_build_setups = [dotnet_setup]
         window._export_saved_build_setups("dotnet")
+        dotnet_backup = next(tmp_path.glob("dotnet_configurations_*.json"))
         payload = json.loads(dotnet_backup.read_text(encoding="utf-8"))
         assert payload["builder"] == "dotnet"
         assert payload["saved_setups"] == [dotnet_setup]
 
         window.saved_dotnet_build_setups = []
-        monkeypatch.setattr(
-            QFileDialog, "getOpenFileName", lambda *_args: (str(dotnet_backup), "")
-        )
+        selected_backup = dotnet_backup
         window._import_saved_build_setups("dotnet")
         assert window.saved_dotnet_build_setups == [normalize_setup(dotnet_setup, "dotnet")]
         assert qcolor_name(Colors.SUCCESS) in window.dotnet_status_label.styleSheet()
@@ -548,9 +544,7 @@ def test_export_import_saved_setups_are_portable_and_mode_specific(monkeypatch, 
         scheduled_resets[-1][1]()
         assert dotnet_refreshes == [True, True]
 
-        monkeypatch.setattr(
-            QFileDialog, "getOpenFileName", lambda *_args: (str(python_backup), "")
-        )
+        selected_backup = python_backup
         window._import_saved_build_setups("dotnet")
         assert window.saved_dotnet_build_setups == [normalize_setup(dotnet_setup, "dotnet")]
         assert "different builder" in window.dotnet_status_label.toPlainText()
@@ -608,6 +602,7 @@ def test_saved_setup_backup_sections_accept_matching_json_drops(monkeypatch, tmp
     monkeypatch.setattr(ctypes, "GetLastError", lambda: 0)
     app = QApplication.instance() or QApplication([])
     window = EXEBuilderApp()
+    window.configuration_menu_btn.folder_controller.set_folder(str(tmp_path))
     try:
         setup = {
             "interpreter": "C:/Python/python.exe",

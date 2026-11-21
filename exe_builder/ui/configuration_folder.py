@@ -1,0 +1,243 @@
+"""Shared configuration backup location and compact themed dialogs."""
+
+import json
+import os
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (
+    QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
+    QListWidget, QListWidgetItem, QPushButton, QVBoxLayout,
+)
+
+from .styles import Colors, apply_native_title_bar_style, button_base, qcolor_name
+
+
+class ConfigurationDialog(QDialog):
+    def __init__(self, parent, title):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        self.setMinimumWidth(500)
+        self.setStyleSheet(f"""
+            QDialog {{ background: {qcolor_name(Colors.PANEL_BG)}; }}
+            QLabel {{ color: white; }}
+            QLineEdit, QListWidget {{ background: {qcolor_name(Colors.WINDOW)};
+                color: white; border: 1px solid black; padding: 6px; }}
+            QListWidget::item:selected {{ background: {qcolor_name(Colors.TITLE_BG)}; color: white; }}
+        """)
+        self.body = QVBoxLayout(self)
+        self.body.setContentsMargins(20, 20, 20, 20)
+        self.body.setSpacing(12)
+        self.error = QLabel()
+        self.error.setWordWrap(True)
+        self.error.setStyleSheet(f"color: {qcolor_name(Colors.WARNING)};")
+        self.error.hide()
+
+    def buttons(self, accept_text):
+        self.body.addWidget(self.error)
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Save).setText(accept_text)
+        for button in buttons.buttons():
+            button.setStyleSheet(button_base())
+            button.setMinimumSize(90, 32)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        self.body.addWidget(buttons)
+        return buttons
+
+    def show_error(self, message):
+        self.error.setText(str(message))
+        self.error.show()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        apply_native_title_bar_style(self, caption=Colors.PANEL_BG)
+
+
+class ConfigurationFolderWizard(ConfigurationDialog):
+    def __init__(self, controller, reason=""):
+        super().__init__(controller.host, "Set up configuration folder")
+        self.controller = controller
+        description = QLabel("Choose a master folder for your configuration backups. "
+                             "Exports will be saved here and imports will come from here.")
+        description.setWordWrap(True)
+        self.body.addWidget(description)
+        self.path_input = QLineEdit(controller.folder)
+        self.path_input.setPlaceholderText("Choose a configuration folder…")
+        self.path_input.setAccessibleName("Master configuration folder")
+        row = QHBoxLayout()
+        row.addWidget(self.path_input)
+        browse = QPushButton("Browse…")
+        browse.setStyleSheet(button_base())
+        browse.setMinimumHeight(32)
+        browse.clicked.connect(self.browse)
+        row.addWidget(browse)
+        self.body.addLayout(row)
+        self.buttons("Save folder")
+        if reason:
+            self.show_error(reason)
+
+    def browse(self):
+        path = QFileDialog.getExistingDirectory(
+            self, "Choose master configuration folder", self.path_input.text() or str(Path.home()))
+        if path:
+            self.path_input.setText(path)
+
+    def accept(self):
+        try:
+            self.controller.set_folder(self.path_input.text())
+        except (OSError, ValueError, RuntimeError) as error:
+            self.show_error(error)
+            return
+        super().accept()
+
+
+class ConfigurationImportPicker(ConfigurationDialog):
+    def __init__(self, controller, builder):
+        super().__init__(controller.host, f"Import { {'python': 'Python', 'dotnet': 'C#', 'installer': 'Installer'}[builder]} configurations")
+        self.path = None
+        location = QLabel(controller.folder)
+        location.setWordWrap(True)
+        location.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.body.addWidget(location)
+        self.files = QListWidget()
+        self.files.setMinimumHeight(210)
+        self.files.setAccessibleName("Configuration backups, newest first")
+        root = Path(controller.folder)
+        paths = sorted((p for p in root.iterdir() if p.is_file() and p.suffix.lower() == ".json"
+                        and controller.contains(p)), key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
+        for path in paths:
+            item = QListWidgetItem(path.name)
+            item.setData(Qt.UserRole, str(path))
+            self.files.addItem(item)
+        self.body.addWidget(self.files)
+        buttons = self.buttons("Import")
+        buttons.button(QDialogButtonBox.Save).setEnabled(bool(paths))
+        if paths:
+            self.files.setCurrentRow(0)
+        else:
+            self.show_error("No JSON backups found. Copy your configuration backups into this folder first.")
+        self.files.itemDoubleClicked.connect(lambda _: self.accept())
+
+    def accept(self):
+        item = self.files.currentItem()
+        if item is not None:
+            self.path = item.data(Qt.UserRole)
+            super().accept()
+
+
+class ConfigurationFolderController:
+    def __init__(self, host):
+        self.host = host
+
+    @property
+    def folder(self):
+        value = getattr(self.host, "configuration_master_folder", "")
+        return value if isinstance(value, str) else ""
+
+    def busy(self):
+        return self.host.configuration_menu_btn.busy()
+
+    @staticmethod
+    def validate_folder(value):
+        if not value.strip():
+            raise ValueError("Choose a folder to continue.")
+        root = Path(value).expanduser().resolve(strict=True)
+        if not root.is_dir():
+            raise ValueError("Choose an existing folder.")
+        # Test actual access, including ACL and disconnected-drive failures.
+        with os.scandir(root) as entries:
+            next(entries, None)
+        with tempfile.TemporaryFile(dir=root) as stream:
+            stream.write(b"\0")
+            stream.flush()
+        return root
+
+    def set_folder(self, value):
+        root = self.validate_folder(value)
+        state = self.host.state_ctrl
+        preferences = state._read(state.preferences_file_path())
+        preferences["configuration_master_folder"] = str(root)
+        # Unlike the general state writer, report failures before closing setup.
+        destination = Path(state.preferences_file_path())
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=destination.parent,
+                                             delete=False, suffix=".tmp") as stream:
+                temporary = Path(stream.name)
+                json.dump(preferences, stream, indent=4)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, destination)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+        self.host.configuration_master_folder = str(root)
+        self.host.configuration_menu_btn.refresh_actions()
+
+    def configure(self, reason=""):
+        if self.busy():
+            return False
+        wizard = ConfigurationFolderWizard(self, reason)
+        try:
+            return wizard.exec() == QDialog.Accepted
+        finally:
+            wizard.deleteLater()
+
+    def ensure_folder(self):
+        if self.busy():
+            return False
+        if not self.folder:
+            return self.configure()
+        try:
+            self.validate_folder(self.folder)
+            return True
+        except (OSError, ValueError, RuntimeError) as error:
+            return self.configure(f"The configuration folder is unavailable: {error}")
+
+    def contains(self, path):
+        try:
+            return bool(self.folder) and Path(path).resolve(strict=True).parent == Path(self.folder).resolve(strict=True)
+        except (OSError, ValueError, RuntimeError):
+            return False
+
+    def import_path(self, builder, path=None):
+        if not self.ensure_folder():
+            return None
+        if path is None:
+            try:
+                picker = ConfigurationImportPicker(self, builder)
+                try:
+                    if picker.exec() != QDialog.Accepted:
+                        return None
+                    path = picker.path
+                finally:
+                    picker.deleteLater()
+            except OSError as error:
+                self.host.configuration_menu_btn.show_result(f"Could not list configuration backups: {error}")
+                return None
+        if not path or not self.contains(path) or Path(path).suffix.lower() != ".json" or not Path(path).is_file():
+            self.host.configuration_menu_btn.show_result(
+                "Choose a JSON backup directly inside the master configuration folder. "
+                "Copy backups from other locations into that folder first.")
+            return None
+        return str(path)
+
+    def export_path(self, builder):
+        if not self.ensure_folder():
+            return None
+        stem = f"{builder}_configurations_{datetime.now():%Y-%m-%d_%H%M%S}"
+        path = Path(self.folder) / f"{stem}.json"
+        suffix = 2
+        while os.path.lexists(path):
+            path = Path(self.folder) / f"{stem}_{suffix}.json"
+            suffix += 1
+        return str(path)
+
+    def open_folder(self):
+        if self.ensure_folder():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(self.folder))
