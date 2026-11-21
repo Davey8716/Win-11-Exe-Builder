@@ -19,10 +19,14 @@ from .styles import Colors, apply_native_title_bar_style, button_base, qcolor_na
 class ConfigurationDialog(QDialog):
     def __init__(self, parent, title):
         super().__init__(parent)
+        font = self.font()
+        font.setBold(True)
+        self.setFont(font)
         self.setWindowTitle(title)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setMinimumWidth(500)
         self.setStyleSheet(f"""
+            QWidget {{ font-weight: bold; }}
             QDialog {{ background: {qcolor_name(Colors.PANEL_BG)}; }}
             QLabel {{ color: white; }}
             QLineEdit, QListWidget {{ background: {qcolor_name(Colors.WINDOW)};

@@ -39,6 +39,8 @@ class ConfigurationMenu(QPushButton):
         self.backup_menu.addSeparator()
         self.open_folder_action = self.backup_menu.addAction("Open configuration folder")
         self.change_folder_action = self.backup_menu.addAction("Change configuration folder…")
+        self.open_folder_action.setFont(font)
+        self.change_folder_action.setFont(font)
         self.open_folder_action.triggered.connect(self.folder_controller.open_folder)
         self.change_folder_action.triggered.connect(lambda: self.folder_controller.configure())
         self.setMenu(self.backup_menu)
