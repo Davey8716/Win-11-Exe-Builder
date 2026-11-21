@@ -11,7 +11,6 @@ if __package__ in (None, ""):
 from ctypes import wintypes
 from exe_builder.build.output_name import output_folder_name, executable_name_error
 from exe_builder.build.build_settings import normalize_setup, settings_are_valid
-from exe_builder.build.import_validation import validate_import_sources
 from exe_builder.controllers.build_controller import BuildController
 from exe_builder.controllers.dotnet_publish_controller import (
     DotnetPublishController,
@@ -2158,11 +2157,11 @@ class EXEBuilderApp(QWidget):
                 mode, "That backup has no valid saved configurations.", Colors.ERROR
             )
             return
+        # Restore valid settings even when sources moved; build validation checks paths.
         try:
             for index, setup in enumerate(imported, 1):
                 if not self._portable_saved_setup_is_valid(mode, setup):
                     raise ValueError(f"Configuration {index} has invalid settings.")
-                validate_import_sources(mode, setup)
         except ValueError as error:
             self._set_saved_setup_backup_status(
                 mode, f"Could not import saved configurations: {error}", Colors.ERROR

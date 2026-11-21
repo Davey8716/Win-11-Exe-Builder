@@ -175,8 +175,9 @@ def test_fresh_application_shared_header_and_feedback(monkeypatch, tmp_path, imp
                               datetime_format=None, append_py_version=False)],
         )))
         import_backup(python_backup, "python")
-        assert window.saved_build_setup_dropdown.count() == 1
-        assert "invalid sources" in results[-1]
+        assert window.saved_build_setup_dropdown.count() == 2
+        assert "Imported 1 saved configuration" in results[-1]
+        assert window.saved_build_setups[0]["script"] == str(script)
         interpreter.touch()
         script.touch()
         import_backup(python_backup, "python")
@@ -185,7 +186,7 @@ def test_fresh_application_shared_header_and_feedback(monkeypatch, tmp_path, imp
         original_payload = json.loads(python_backup.read_text())
         original_setups = list(window.saved_build_setups)
         for invalid in ({"name": "Malformed"},
-                        dict(original_payload["saved_setups"][0], script=str(tmp_path / "missing.py"))):
+                        dict(original_payload["saved_setups"][0], script=123)):
             mixed = dict(original_payload, saved_setups=[
                 dict(original_payload["saved_setups"][0], name="New", name_mode="custom"), invalid])
             python_backup.write_text(json.dumps(mixed))
@@ -224,8 +225,11 @@ def test_fresh_application_shared_header_and_feedback(monkeypatch, tmp_path, imp
         panel.preset_store.delete(preset["id"])
         panel.refresh_presets()
         import_backup(installer_backup, "installer")
-        assert panel.preset_dropdown.count() == 1
-        assert "invalid sources" in results[-1]
+        assert panel.preset_dropdown.count() == 2
+        assert "Imported 1" in results[-1]
+        restored = panel.preset_store.load(panel.preset_dropdown.itemData(1))
+        assert restored["settings"]["files_page.executable_input"] == missing_exe
+        assert restored["settings"]["files"] == settings["files"]
         from pathlib import Path
         Path(missing_exe).parent.mkdir()
         Path(missing_exe).touch()

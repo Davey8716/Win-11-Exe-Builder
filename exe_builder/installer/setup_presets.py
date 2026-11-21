@@ -5,7 +5,6 @@ from pathlib import Path
 import tempfile
 import uuid
 from .setup_config import windows_name
-from exe_builder.build.import_validation import validate_import_sources
 
 from PySide6.QtCore import QSignalBlocker, QStandardPaths
 
@@ -201,7 +200,7 @@ class PresetStore:
                 or payload.get("version") != 2 or payload.get("builder") != "installer"
                 or not isinstance(payload.get("saved_setups"), list)):
             raise ValueError("Choose an Installer Builder configuration backup.")
-        # Validate the entire collection before writing any presets.
+        # Validate settings before writing; missing sources remain editable after restore.
         imported = []
         for index, item in enumerate(payload["saved_setups"], 1):
             try:
@@ -209,7 +208,6 @@ class PresetStore:
             except ValueError as error:
                 name = item.get("name", index) if isinstance(item, dict) else index
                 raise ValueError(f"Configuration '{name}': {error}") from error
-            validate_import_sources("installer", preset)
             imported.append(preset)
         existing, _ = self.list_presets()
         identities = [(item["name"], self._portable_settings(item["settings"])) for item in existing]

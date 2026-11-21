@@ -1989,7 +1989,7 @@ def test_installer_backup_round_trip_conflicts_and_private_fields(panel, tmp_pat
 @pytest.mark.parametrize("field", ["files_page.executable_input", "compiler_page.icon_input",
                                   "documentation_page.license_input", "documentation_page.before_input",
                                   "documentation_page.after_input", "file", "folder", "malformed"])
-def test_installer_import_rejects_entire_mixed_backup(panel, tmp_path, field):
+def test_installer_import_allows_missing_sources_but_rejects_malformed_settings(panel, tmp_path, field):
     import copy
     import json
     source = tmp_path / "valid.exe"
@@ -2012,9 +2012,17 @@ def test_installer_import_rejects_entire_mixed_backup(panel, tmp_path, field):
     payload = dict(format="win11-exe-builder-saved-setups", version=2, builder="installer",
                    saved_setups=[valid, invalid])
     backup.write_text(json.dumps(payload))
-    with pytest.raises(ValueError):
-        panel.preset_store.import_setups(backup)
-    assert panel.preset_store.list_presets() == ([original], [])
+    if field == "malformed":
+        with pytest.raises(ValueError):
+            panel.preset_store.import_setups(backup)
+        assert panel.preset_store.list_presets() == ([original], [])
+    else:
+        assert panel.preset_store.import_setups(backup) == (2, 0)
+        items, errors = panel.preset_store.list_presets()
+        assert not errors
+        restored = next(item for item in items if item["name"] == invalid["name"])
+        assert restored["settings"] == invalid["settings"]
+        assert panel.preset_store.load(original["id"]) == original
 
 
 def test_installer_delete_all_menu_and_busy_backup_guards(panel, monkeypatch, tmp_path):
