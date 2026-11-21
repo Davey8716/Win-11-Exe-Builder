@@ -2,10 +2,13 @@
 
 import json
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QMenu, QMessageBox, QPushButton
 
-from exe_builder.ui.styles import Colors, button_base, qcolor_name
+from exe_builder.ui.styles import (
+    CONFIRMATION_MESSAGE_BOX_STYLE, Colors, button_base, qcolor_name,
+)
 from exe_builder.ui.configuration_folder import ConfigurationFolderController
 
 
@@ -88,7 +91,15 @@ class ConfigurationMenu(QPushButton):
             installer_import.setEnabled(self.actions_by_builder["installer", "import"].isEnabled())
 
     def show_result(self, message):
-        QMessageBox.information(self.host, "Configuration backup", message)
+        dialog = QMessageBox(self.host)
+        dialog.setWindowTitle("Configuration backup")
+        dialog.setTextFormat(Qt.PlainText)
+        dialog.setText(message)
+        dialog.setIcon(QMessageBox.Information)
+        dialog.setStandardButtons(QMessageBox.Ok)
+        dialog.setFont(QFont("Rubik", 11, QFont.Bold))
+        dialog.setStyleSheet(CONFIRMATION_MESSAGE_BOX_STYLE)
+        dialog.exec()
 
     def run_operation(self, builder, operation, path=None):
         self.refresh_actions()
