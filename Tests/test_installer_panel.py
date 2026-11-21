@@ -85,8 +85,8 @@ def test_python_source_applies_payload_and_preserves_installer_settings(panel, t
     panel.info_page.sync_exe_name.setChecked(True)
     panel.compiler_page.sync_exe_name.setChecked(True)
     panel.files_page.add_paths(["old-file"], "file")
-    source.dropdown.setCurrentIndex(1)
-    source.dropdown.activated.emit(1)
+    source.dropdown.setCurrentIndex(2)
+    source.dropdown.activated.emit(2)
     assert panel.info_page.name_input.text() == "Demo"
     assert panel.info_page.version_input.text() == "2.0"
     assert panel.info_page.publisher_input.text() == "Publisher"
@@ -115,7 +115,7 @@ def test_python_source_switch_missing_build_clears_old_payload(panel, tmp_path):
     panel.host.saved_build_setups = [first, second]
     source = panel.python_config_source
     source.refresh()
-    source.activate(1)
+    source.activate(2)
     assert panel.files_page.executable_input.text() == str(executable)
     panel.folder_page.folder_edited = True
     panel.folder_page.folder_input.setText("Custom folder")
@@ -125,7 +125,7 @@ def test_python_source_switch_missing_build_clears_old_payload(panel, tmp_path):
     panel.finish_page.output = "OldSetup.exe"
     panel.finish_page.artifact_exists = True
     other_executable.unlink()
-    source.activate(2)
+    source.activate(3)
     assert panel.info_page.name_input.text() == "Other"
     assert panel.folder_page.folder_input.text() == "Custom folder"
     assert panel.shortcuts_page.folder_input.text() == "Custom menu"
@@ -148,7 +148,7 @@ def test_python_source_ambiguous_builds_require_choice(panel, tmp_path, monkeypa
     source.refresh()
     chooser = Mock(return_value=(str(second), accept))
     monkeypatch.setattr("exe_builder.installer.python_config_source.QInputDialog.getItem", chooser)
-    source.activate(1)
+    source.activate(2)
     assert chooser.call_args.args[3] == [str(first), str(second)]
     assert panel.files_page.executable_input.text() == (str(second) if accept else "")
     assert panel.compiler_page.filename_input.text() == (
@@ -160,14 +160,14 @@ def test_python_source_refresh_never_reapplies_and_loading_installer_resets_it(p
     panel.host.saved_build_setups = [python_source_setup(tmp_path)]
     source = panel.python_config_source
     source.refresh()
-    assert source.dropdown.count() == 2
-    assert source.dropdown.itemData(1, Qt.ToolTipRole).endswith("\n")
-    source.dropdown.setCurrentIndex(1)
-    source.activate(1)
+    assert source.dropdown.count() == 3
+    assert source.dropdown.itemData(2, Qt.ToolTipRole).endswith("\n")
+    source.dropdown.setCurrentIndex(2)
+    source.activate(2)
     panel.info_page.name_input.setText("Manual name")
     snapshot = capture_settings(panel, normalize=False)
     source.refresh()
-    assert source.dropdown.currentIndex() == 1
+    assert source.dropdown.currentIndex() == 2
     assert capture_settings(panel, normalize=False) == snapshot
     saved = panel.preset_store.save("From Python", capture_settings(panel))
     panel.info_page.name_input.setText("Changed")
@@ -188,17 +188,17 @@ def test_python_source_folder_naming_busy_and_explicit_selection(panel, tmp_path
     source = panel.python_config_source
     source.refresh()
     panel.info_page.name_input.setText("Keep")
-    source.dropdown.setCurrentIndex(1)
+    source.dropdown.setCurrentIndex(2)
     assert panel.info_page.name_input.text() == "Keep"
     panel.host.building = True
     panel.update_delete_setup_action()
     assert not source.dropdown.isEnabled()
-    source.activate(1)
+    source.activate(2)
     assert panel.info_page.name_input.text() == "Keep"
     panel.host.building = False
     panel.update_delete_setup_action()
     assert source.dropdown.isEnabled()
-    source.activate(1)
+    source.activate(2)
     assert panel.info_page.name_input.text() == tmp_path.name
 
 
@@ -214,20 +214,20 @@ def test_python_source_refresh_on_entry_and_duplicate_labels(panel, tmp_path):
     panel.host.saved_build_setups = [first, second, unbuilt]
     panel.show()
     QApplication.processEvents()
-    assert source.dropdown.count() == 3
-    assert source.dropdown.itemText(1) != source.dropdown.itemText(2)
-    assert first["script"] in source.dropdown.itemData(1, Qt.ToolTipRole)
-    source.dropdown.setCurrentIndex(1)
-    source.activate(1)
+    assert source.dropdown.count() == 4
+    assert source.dropdown.itemText(2) != source.dropdown.itemText(3)
+    assert first["script"] in source.dropdown.itemData(2, Qt.ToolTipRole)
+    source.dropdown.setCurrentIndex(2)
+    source.activate(2)
     panel.info_page.name_input.setText("Edited")
     first_build.unlink()
     panel.source_timer.timeout.emit()
-    assert source.dropdown.count() == 2
+    assert source.dropdown.count() == 3
     assert source.dropdown.currentIndex() == 0
     assert panel.info_page.name_input.text() == "Edited"
     python_source_build(tmp_path)
     panel.source_timer.timeout.emit()
-    assert source.dropdown.count() == 3
+    assert source.dropdown.count() == 4
     assert panel.info_page.name_input.text() == "Edited"
 
 
@@ -245,7 +245,7 @@ def test_python_source_build_disappearing_during_choice_clears_payload(panel, tm
         return str(first), True
 
     monkeypatch.setattr("exe_builder.installer.python_config_source.QInputDialog.getItem", choose)
-    source.activate(1)
+    source.activate(2)
     assert panel.files_page.executable_input.text() == ""
     assert not panel.files_page.selected_entries()
     assert "no longer exists" in source.status.text()
@@ -1906,7 +1906,8 @@ def test_build_page_uses_selected_executable(panel, tmp_path, monkeypatch, exist
 def test_installer_setup_dropdowns_load_reset_and_lock_during_build(panel, tmp_path, monkeypatch):
     from PySide6.QtCore import Qt
 
-    assert panel.preset_dropdown.parentWidget() is panel.sidebar
+    assert panel.preset_dropdown.parentWidget() is panel.info_page
+    assert panel.python_config_source.dropdown.parentWidget() is panel.info_page
     assert panel.build_preset_dropdown.parentWidget() is panel.finish_page.saved_setups_section
     assert panel.build_preset_dropdown.model() is panel.preset_dropdown.model()
     assert panel.preset_dropdown.height() == 28
@@ -1938,8 +1939,10 @@ def test_installer_setup_dropdowns_load_reset_and_lock_during_build(panel, tmp_p
     assert panel.active_preset_id == preset["id"]
     panel.finish_page.worker = None
     panel.on_build_busy(False)
-    panel.preset_dropdown.setCurrentIndex(0)
+    assert panel.preset_dropdown.itemText(0) == "Select a saved installer setup…"
     panel.preset_dropdown.activated.emit(0)
+    assert panel.active_preset_id == preset["id"]
+    panel.python_config_source.dropdown.activated.emit(0)
     wait_validation(panel)
     assert panel.active_preset_id is None
     assert panel.info_page.name_input.text() == ""

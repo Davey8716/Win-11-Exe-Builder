@@ -23,18 +23,17 @@ The modes provide controlled PySide6 workflows for selection, validation, output
 
 ## Installer Builder
 
-Select **Installer Builder** in the sidebar. Use its sidebar dropdown to choose
-**New configuration** or load a saved configuration. The Build Installer page also has a matching configuration
+Select **Installer Builder** in the sidebar. On **Application Info**, use **Saved installer setups** to load an existing setup.
+The Build Installer page also has a matching configuration
 dropdown, **Save Configuration**, and **Delete** controls. Loading a saved configuration opens Build Installer
-when its settings are ready, or the first section needing attention. Selecting
-**New configuration** opens Application Info. Use **Continue** to progress through Application Info, Application
+when its settings are ready, or the first section needing attention. Use **Continue** to progress through Application Info, Application
 Folder, Application Files, Shortcuts, Uninstaller, Documentation, Installation Mode,
 Compiler Settings, and Build Installer. Earlier unlocked tabs remain available for editing.
 Valid sections show green frames and completion wording. Build Installer is enabled for
 standalone builds when the complete configuration and required build tools are ready.
 
-On **Application Info**, the separate **Use Python saved configuration** dropdown
-lists saved Python configurations with a matching EXE in their output folder.
+On **Application Info**, **Application source** starts with **New setup (manual)**.
+The **Python builds** group lists saved Python configurations with a matching EXE in their output folder.
 Selecting one copies it into the installer draft and fills the application
 name, interpreter, icon, installer output folder, and setup filename. A single matching
 existing build supplies its EXE and supporting files automatically; multiple matches

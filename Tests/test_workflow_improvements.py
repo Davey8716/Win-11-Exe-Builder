@@ -248,10 +248,10 @@ def test_installer_python_source_uses_saved_list_without_changing_python_draft(w
     QApplication.processEvents()
     panel = window.installer_panel
     source = panel.python_config_source
-    assert source.dropdown.count() == 2
-    assert source.dropdown.itemText(1) == window.saved_build_setup_dropdown.itemText(1)
-    source.dropdown.setCurrentIndex(1)
-    source.dropdown.activated.emit(1)
+    assert source.dropdown.count() == 3
+    assert source.dropdown.itemText(2) == window.saved_build_setup_dropdown.itemText(1)
+    source.dropdown.setCurrentIndex(2)
+    source.dropdown.activated.emit(2)
     assert panel.files_page.executable_input.text() == built.executable
     assert window._current_build_setup() == before
     assert window.saved_build_setups == [setup]

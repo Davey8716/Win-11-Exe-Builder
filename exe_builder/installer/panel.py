@@ -119,7 +119,7 @@ class InstallerPanel(QWidget):
         saved = QWidget()
         QVBoxLayout(saved)
         self.preset_dropdown = QComboBox()
-        self.preset_dropdown.setAccessibleName("Installer saved configurations")
+        self.preset_dropdown.setAccessibleName("Saved installer setups")
         self.preset_dropdown.setFixedHeight(28)
         self.preset_dropdown.setMinimumWidth(0)
         self.preset_dropdown.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -129,7 +129,9 @@ class InstallerPanel(QWidget):
             QComboBox QAbstractItemView { font: bold 12pt 'Rubik'; }
         """)
         self.preset_dropdown.view().setMinimumWidth(320)
-        side.insertWidget(side.indexOf(self.nav), self.preset_dropdown)
+        preset_label = QLabel("Saved installer setups")
+        preset_label.setBuddy(self.preset_dropdown)
+        preset_label.setWordWrap(True)
         self.build_preset_dropdown = QComboBox()
         self.build_preset_dropdown.setAccessibleName("Installer saved configurations on Build page")
         self.build_preset_dropdown.setModel(self.preset_dropdown.model())
@@ -162,7 +164,8 @@ class InstallerPanel(QWidget):
         for dropdown in (self.preset_dropdown, self.build_preset_dropdown):
             dropdown.currentIndexChanged.connect(
                 lambda index, source=dropdown: self.sync_preset_selection(source, index))
-            dropdown.activated.connect(self.activate_preset)
+            dropdown.activated.connect(
+                lambda index: self.activate_preset(index) if index > 0 else None)
         self.setup_context_menu = SavedSetupContextMenu(
             self.preset_dropdown,
             lambda row: self.preset_dropdown.itemData(row),
@@ -171,7 +174,6 @@ class InstallerPanel(QWidget):
         )
         self.preset_warning = QLabel()
         self.preset_warning.setFont(QFont("Rubik", 11, QFont.Bold))
-        side.insertWidget(side.indexOf(self.nav), self.preset_warning)
         self.preset_warning.setWordWrap(True)
         self.preset_warning.setTextFormat(Qt.PlainText)
         self.info_page = ApplicationInfoPage()
@@ -184,6 +186,9 @@ class InstallerPanel(QWidget):
         self.compiler_page = CompilerSettingsPage(defer_validation=True)
         self.finish_page = FinishSetupPage(self)
         self.python_config_source = PythonConfigSource(self)
+        info_layout = self.info_page.layout()
+        for index, widget in enumerate((preset_label, self.preset_dropdown, self.preset_warning)):
+            info_layout.insertWidget(index, widget)
         self.sections = [
             ("Saved Configurations", saved), ("Application Info", self.info_page),
             ("Application Folder", self.folder_page), ("Application Files", self.files_page),
@@ -785,7 +790,8 @@ class InstallerPanel(QWidget):
         previous = self.preset_dropdown.blockSignals(True)
         build_previous = self.build_preset_dropdown.blockSignals(True)
         self.preset_dropdown.clear()
-        self.preset_dropdown.addItem("New configuration", None)
+        self.preset_dropdown.addItem("Select a saved installer setup…", None)
+        self.preset_dropdown.model().item(0).setFlags(Qt.NoItemFlags)
         try:
             presets, errors = self.preset_store.list_presets()
             for preset in presets:

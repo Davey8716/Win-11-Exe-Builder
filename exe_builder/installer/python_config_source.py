@@ -80,7 +80,7 @@ class PythonConfigSource(QObject):
         super().__init__(panel)
         self.panel = panel
         self.dropdown = QComboBox()
-        self.dropdown.setAccessibleName("Use Python saved configuration")
+        self.dropdown.setAccessibleName("Application source")
         self.dropdown.setStyleSheet(COMBO_BOX_STYLE)
         self.dropdown.setMinimumWidth(0)
         self.dropdown.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -89,7 +89,7 @@ class PythonConfigSource(QObject):
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.PlainText)
         self.status.hide()
-        label = QLabel("Use Python saved configuration")
+        label = QLabel("Application source")
         label.setBuddy(self.dropdown)
         layout = panel.info_page.layout()
         for index, widget in enumerate((label, self.dropdown, self.status)):
@@ -112,13 +112,16 @@ class PythonConfigSource(QObject):
             except OSError:
                 continue
             eligible.append(setup)
-        current = [self.dropdown.itemData(row) for row in range(1, self.dropdown.count())]
+        current = [self.dropdown.itemData(row) for row in range(2, self.dropdown.count())]
         if self.dropdown.count() and eligible == current:
             return
         previous = self.dropdown.currentData()
         blocker = QSignalBlocker(self.dropdown)
         self.dropdown.clear()
-        self.dropdown.addItem("Select a Python configuration…")
+        self.dropdown.addItem("New setup (manual)")
+        if eligible:
+            self.dropdown.addItem("Python builds")
+            self.dropdown.model().item(1).setFlags(Qt.NoItemFlags)
         for setup in eligible:
             output = Path(setup["output"])
             label = " / ".join(part for part in
@@ -129,8 +132,6 @@ class PythonConfigSource(QObject):
                 setup[key] for key in ("interpreter", "script", "output", "icon")), Qt.ToolTipRole)
             if setup == previous:
                 self.dropdown.setCurrentIndex(row)
-        if self.dropdown.count() == 1:
-            self.dropdown.setItemText(0, "No built Python configurations found")
         del blocker
         if previous is not None and self.dropdown.currentIndex() == 0:
             self.status.clear()
@@ -147,6 +148,9 @@ class PythonConfigSource(QObject):
     def activate(self, index):
         panel = self.panel
         if panel.host.building or panel.finish_page.busy or panel._restoring:
+            return
+        if index == 0:
+            panel.activate_preset(0)
             return
         setup = self.dropdown.itemData(index)
         if not isinstance(setup, dict):
