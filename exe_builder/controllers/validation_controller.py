@@ -439,9 +439,13 @@ class ValidationController:
             set_btn(shortcut, not building and self._run_built_app_is_available())
         pin_checkbox = getattr(app, "pin_built_exe_after_build", None)
         if pin_checkbox is not None:
-            set_btn(pin_checkbox, not building and not is_desktop
-                    and getattr(app, "build_mode", "python") == "python"
+            set_btn(pin_checkbox, not building
+                    and (getattr(app, "build_mode", "python") == "dotnet" or not is_desktop)
+                    and getattr(app, "build_mode", "python") in {"python", "dotnet"}
                     and self._run_built_app_is_available())
+        sync_shortcuts = getattr(app, "_sync_build_option_availability", None)
+        if sync_shortcuts is not None:
+            sync_shortcuts()
         if is_desktop:
             app.open_output_dir_after_build.setStyleSheet(
                 build_disabled_checkbox_without_checkmark()
@@ -452,19 +456,9 @@ class ValidationController:
                 run_built_app,
                 not building and self._run_built_app_is_available(),
             )
-        # 🔑 mutual exclusion + build lock
-        min_checked = app.minimize_after_build.isChecked()
-        close_checked = app.close_after_build.isChecked()
-
-        set_btn(
-            app.minimize_after_build,
-            not building and not close_checked
-        )
-
-        set_btn(
-            app.close_after_build,
-            not building and not min_checked
-        )
+        # Toggle handlers enforce exclusivity; both choices remain clickable.
+        set_btn(app.minimize_after_build, not building)
+        set_btn(app.close_after_build, not building)
 
         # Apps
         env_sync_controller = getattr(app, "environment_sync_controller", None)

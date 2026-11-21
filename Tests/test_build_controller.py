@@ -2413,7 +2413,7 @@ def test_pin_attempt_occurs_before_post_build_actions_independently_of_open_outp
     monkeypatch.setattr(controller, "_focus_existing_output_explorer_window", lambda _path: False)
     monkeypatch.setattr(build_controller.os, "startfile", lambda path: events.append(("open", path)), raising=False)
     monkeypatch.setattr(build_controller, "pin_executable", lambda path, on_stage: (events.append(("pin", path)) or (False, "menu not verified")))
-    monkeypatch.setattr(controller, "_start_pin_attempt", lambda path: (controller._pin_completed_python_output(path), controller._on_pin_finished()))
+    monkeypatch.setattr(controller, "_start_pin_attempt", lambda path: (controller._pin_completed_output(path), controller._on_pin_finished()))
     monkeypatch.setattr(controller, "_run_success_post_build_action", lambda: events.append(("post", None)))
     controller.build_exe(None)
     target = latest_build_target(app)
@@ -2490,7 +2490,7 @@ def test_pin_logs_start_and_live_stage_even_if_helper_crashes(tmp_path, monkeypa
         raise ValueError("broken helper")
 
     monkeypatch.setattr(build_controller, "pin_executable", crash)
-    controller._pin_completed_python_output(str(target))
+    controller._pin_completed_output(str(target))
     assert "Unexpected pin error (ValueError): broken helper" in log.read_text(encoding="utf-8")
 
 

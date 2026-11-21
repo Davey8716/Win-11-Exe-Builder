@@ -564,7 +564,7 @@ class CombinedController(QWidget):
             return
         if not self.queue:
             count = len(self.outputs)
-            self.complete(f"Complete — created {count} installer{'s' if count != 1 else ''}.")
+            self.complete(f"Complete — created {count} installer{'s' if count != 1 else ''}.", success=True)
             return
         artifact, template = self.queue.pop(0)
         try:
@@ -611,7 +611,7 @@ class CombinedController(QWidget):
             self.validation.invalidate()
             self.complete("Build cancelled. Completed outputs are kept.")
 
-    def complete(self, message):
+    def complete(self, message, *, success=False):
         self.application_progress_timer.stop()
         self.active = False
         self.phase = "result"
@@ -622,9 +622,14 @@ class CombinedController(QWidget):
         self.status.setText(message)
         self.progress.setRange(0, 100)
         self.progress.setFormat("%p%")
-        self.progress.setValue(100 if message.startswith("Complete") else 0)
+        self.progress.setValue(100 if success else 0)
         self.app._apply_build_mode_button_state(self.app.build_mode)
         self.refresh()
+        if (success and not self.cancelled
+                and getattr(self.app, "close_after_build_enabled", False)
+                and not getattr(self.app, "_installer_close_pending", False)
+                and not getattr(self.app, "_is_closing", False)):
+            self.app.close_app()
 
     def add_result(self, kind, path):
         item = QListWidgetItem(f"{kind}: {path}")

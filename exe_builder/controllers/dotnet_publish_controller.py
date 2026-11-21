@@ -325,6 +325,10 @@ class DotnetPublishController(QObject):
         )
         if opens_output:
             status += "\nThe output folder will open after building."
+        pin = getattr(app, "pin_built_exe_after_build", None)
+        if (pin is not None and pin.isChecked()
+                and not is_mass_datetime_build_selection(self.selected_datetime_format())):
+            status += "\nThe app will pin the built EXE to the taskbar."
         shortcut = getattr(app, "create_desktop_shortcut_after_build", None)
         if shortcut is not None and shortcut.isChecked() and not is_mass_datetime_build_selection(self.selected_datetime_format()):
             status += "\nA desktop shortcut will be created."
@@ -499,6 +503,9 @@ class DotnetPublishController(QObject):
         return ""
 
     def refresh_ui(self):
+        sync_shortcuts = getattr(self.app, "_sync_build_option_availability", None)
+        if sync_shortcuts is not None:
+            sync_shortcuts()
         if not hasattr(self.app, "dotnet_publish_btn"):
             return
         building = getattr(self.app, "building", False)
@@ -989,6 +996,10 @@ class DotnetPublishController(QObject):
                 self._publish_output_dir or self.values()["output"]
             )
             if workflow is None or not workflow.finished("dotnet", True):
+                if (getattr(self.app, "pin_built_exe_after_build_enabled", False)
+                        and self._batch_total == 1):
+                    self.app.build_controller._start_pin_attempt(self._completed_outputs[0])
+                    return
                 self.app.build_controller._run_success_post_build_action()
         else:
             if self._publication is not None:

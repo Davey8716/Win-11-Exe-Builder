@@ -647,7 +647,7 @@ def test_open_output_directory_enabled_for_non_desktop_output(monkeypatch, tmp_p
     assert app.open_output_dir_after_build.stylesheet == ""
 
 
-def test_pin_toggle_is_independent_of_open_output_and_requires_python_mode(monkeypatch, tmp_path):
+def test_pin_toggle_is_independent_of_open_output_in_both_exe_modes(monkeypatch, tmp_path):
     monkeypatch.setattr(validation_controller, "QCheckBox", DummyCheckbox)
     app = make_app(tmp_path, exe_name="main")
     app.pin_built_exe_after_build = DummyCheckbox()
@@ -661,6 +661,9 @@ def test_pin_toggle_is_independent_of_open_output_and_requires_python_mode(monke
     controller.update_ui_state()
     assert app.pin_built_exe_after_build.enabled
     app.build_mode = "dotnet"
+    controller.update_ui_state()
+    assert app.pin_built_exe_after_build.enabled
+    app.build_mode = "installer"
     controller.update_ui_state()
     assert not app.pin_built_exe_after_build.enabled
 

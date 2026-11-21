@@ -491,6 +491,15 @@ class FinishSetupPage(QWidget):
         self.build_button.setText("Build Again" if self.output else "Retry Build")
         self.busy_changed.emit(False)
         self.update_actions()
+        host = self.window.host
+        workflow = getattr(host, "workflow_controller", None)
+        combined = getattr(workflow, "combined", None)
+        if (self.outcome == "success" and not self._cancelling
+                and getattr(combined, "active", False) is not True
+                and getattr(host, "close_after_build_enabled", False) is True
+                and not getattr(host, "_installer_close_pending", False)
+                and not getattr(host, "_is_closing", False)):
+            host.close_app()
 
     def cancel_build(self):
         if self.busy:

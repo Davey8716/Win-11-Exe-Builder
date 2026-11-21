@@ -300,7 +300,7 @@ def test_real_helper_stages_and_result_reach_build_log(tmp_path, monkeypatch, ou
         monkeypatch.setattr(taskbar_pin, "PIN_TIMEOUT_SECONDS", 2)
     monkeypatch.setattr(taskbar_pin, "_SCRIPT", script)
     controller = BuildController(SimpleNamespace(debug_log_path=str(log)))
-    controller._pin_completed_python_output(str(target))
+    controller._pin_completed_output(str(target))
     contents = log.read_text(encoding="utf-8")
     assert contents.index("Taskbar pin started") < contents.index("first stage") < contents.index("menu snapshot observed")
     if outcome == "success":

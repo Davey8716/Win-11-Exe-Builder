@@ -29,6 +29,105 @@ def window(monkeypatch, tmp_path):
     application.processEvents()
 
 
+@pytest.mark.parametrize("mode", ["installer", "combined"])
+@pytest.mark.parametrize("preference", [False, True])
+def test_installer_pages_disable_exe_shortcut_options_and_remember_preferences(
+        window, monkeypatch, tmp_path, mode, preference):
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QDialog
+    from exe_builder.ui.styles import build_disabled_checkbox_without_checkmark
+
+    window.set_build_mode("python")
+    window.create_desktop_shortcut_after_build.setChecked(preference)
+    window.pin_built_exe_after_build.setChecked(preference)
+    window.set_build_mode(mode)
+    options = (window.create_desktop_shortcut_after_build, window.pin_built_exe_after_build)
+
+    def assert_disabled():
+        for option in options:
+            assert not option.isChecked()
+            assert not option.isEnabled()
+            assert option.styleSheet() == build_disabled_checkbox_without_checkmark()
+        assert window.create_desktop_shortcut_after_build_enabled == preference
+        assert window.pin_built_exe_after_build_enabled == preference
+
+    assert_disabled()
+    monkeypatch.setattr(window, "build_cancellation",
+                        SimpleNamespace(cancel_build=lambda: None), raising=False)
+    for building in (True, False):
+        window.building = building
+        window.validation_controller.update_ui_state()
+        window.dotnet_publish_controller.refresh_ui()
+        assert_disabled()
+
+    def inspect_menu(dialog):
+        assert dialog is window.build_options_dialog
+        assert_disabled()
+        return 0
+
+    monkeypatch.setattr(QDialog, "exec", inspect_menu)
+    window._show_build_options()
+    window.state_ctrl.save_all_state()
+    reopened = type(window)()
+    try:
+        assert reopened.build_mode == mode
+        assert not reopened.create_desktop_shortcut_after_build.isChecked()
+        assert not reopened.pin_built_exe_after_build.isChecked()
+        assert reopened.create_desktop_shortcut_after_build_enabled == preference
+        assert reopened.pin_built_exe_after_build_enabled == preference
+    finally:
+        reopened.suppress_exit_dialogue_enabled = True
+        reopened.close()
+    for exe_mode in ("python", "dotnet"):
+        window.set_build_mode(exe_mode)
+        assert all(option.isChecked() == preference for option in options)
+        assert window.create_desktop_shortcut_after_build.isEnabled()
+        assert window.pin_built_exe_after_build.isEnabled()
+
+
+@pytest.mark.parametrize("mode", ["python", "dotnet"])
+def test_close_and_minimize_can_be_selected_directly(window, mode):
+    window.set_build_mode(mode)
+    window.close_after_build.setChecked(True)
+    window.dotnet_publish_controller.refresh_ui()
+    assert window.minimize_after_build.isEnabled()
+    window.minimize_after_build.click()
+    assert window.minimize_after_build.isChecked()
+    assert window.minimize_after_build_enabled
+    assert not window.close_after_build.isChecked()
+    assert not window.close_after_build_enabled
+    assert window.close_after_build.isEnabled()
+    window.close_after_build.click()
+    assert window.close_after_build.isChecked()
+    assert window.close_after_build_enabled
+    assert not window.minimize_after_build.isChecked()
+    assert not window.minimize_after_build_enabled
+    window.building = True
+    try:
+        window._sync_build_option_availability()
+        assert not window.close_after_build.isEnabled()
+        assert not window.minimize_after_build.isEnabled()
+    finally:
+        window.building = False
+
+
+def test_dotnet_desktop_output_keeps_taskbar_pin_available(window):
+    import os
+
+    window.set_build_mode("dotnet")
+    window.dotnet_output_input.set_display_path(
+        os.path.join(os.path.expanduser("~"), "Desktop"))
+    window.pin_built_exe_after_build.setChecked(True)
+    for refresh in (window.validation_controller.update_ui_state,
+                    window.dotnet_publish_controller.refresh_ui,
+                    window._sync_build_option_availability):
+        refresh()
+        assert window.pin_built_exe_after_build.isChecked()
+        assert window.pin_built_exe_after_build.isEnabled()
+        assert window.pin_built_exe_after_build.styleSheet() == ""
+        assert window.minimize_after_build.isEnabled()
+
+
 def test_custom_names_survive_output_changes_state_and_setup_restore(window, tmp_path):
     output = tmp_path / "Shared builds"
     output.mkdir()

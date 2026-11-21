@@ -1997,7 +1997,7 @@ class BuildController(QObject):
 
         def run():
             try:
-                self._pin_completed_python_output(output)
+                self._pin_completed_output(output)
             finally:
                 try:
                     self.pin_finished_signal.emit()
@@ -2056,7 +2056,7 @@ class BuildController(QObject):
         except Exception as exc:
             self._log_pin_stage(f"Could not restore builder window's topmost status: {exc}")
 
-    def _pin_completed_python_output(self, output):
+    def _pin_completed_output(self, output):
         log_stage = self._log_pin_stage
 
         log_stage(f"Taskbar pin started. Implementation: {PIN_IMPLEMENTATION_VERSION}")

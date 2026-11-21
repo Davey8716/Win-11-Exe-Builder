@@ -42,6 +42,37 @@ def panel(tmp_path):
     app.processEvents()
 
 
+@pytest.mark.parametrize("outcome", ["success", "failure", "cancelled"])
+@pytest.mark.parametrize("close_after", [False, True])
+@pytest.mark.parametrize("combined_active", [False, True])
+def test_close_after_build_waits_for_successful_standalone_worker_stop(
+        panel, outcome, close_after, combined_active):
+    host = panel.host
+    host.close_after_build_enabled = close_after
+    host._is_closing = False
+    host.workflow_controller.combined.active = combined_active
+    page = panel.finish_page
+    page.worker = Mock()
+    page.worker.isRunning.return_value = True
+    if outcome == "success":
+        page.on_success("Setup.exe")
+    elif outcome == "failure":
+        page.on_failure("Simulated failure")
+    else:
+        page.on_cancelled()
+    host.close_app.assert_not_called()
+    page.worker.isRunning.return_value = False
+
+    def assert_stopped():
+        assert not page.busy
+        assert host.building == combined_active
+
+    host.close_app.side_effect = assert_stopped
+    page.on_stopped()
+    assert host.close_app.call_count == int(
+        outcome == "success" and close_after and not combined_active)
+
+
 def test_save_button_tracks_saved_settings(panel, monkeypatch, tmp_path):
     assert panel.finish_page.save_button.isEnabled()
     monkeypatch.setattr("exe_builder.installer.finish_setup.prompt_setup_name",

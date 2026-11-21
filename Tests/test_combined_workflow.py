@@ -1,6 +1,7 @@
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 import sys
 import time
 
@@ -29,6 +30,7 @@ def wait_for(predicate, seconds=10):
 
 
 def configure(window, tmp_path, monkeypatch, mode="python", batch=False, fail_application=False):
+    window.close_after_build.setChecked(False)
     from exe_builder.controllers import build_controller, dotnet_publish_controller, combined_controller
     from exe_builder.installer.build_setup import BuildThread
     monkeypatch.setattr("exe_builder.installer.validation.probe_python", lambda path: "3.14.0")
@@ -107,9 +109,23 @@ def configure(window, tmp_path, monkeypatch, mode="python", batch=False, fail_ap
 
 @pytest.mark.parametrize("mode", ["python", "dotnet"])
 @pytest.mark.parametrize("batch", [False, True])
-def test_build_both_compiles_application_then_every_installer(window, tmp_path, monkeypatch, mode, batch):
+@pytest.mark.parametrize("close_after", [False, True])
+def test_build_both_compiles_application_then_every_installer(window, tmp_path, monkeypatch, mode, batch, close_after):
     combined, events = configure(window, tmp_path, monkeypatch, mode, batch)
-    window.close_after_build_enabled = True
+    window.close_after_build.setChecked(close_after)
+    closes = []
+    original_close_app = window.close_app
+
+    def close_app():
+        assert not combined.active
+        assert not window.building
+        assert not window.installer_panel.finish_page.busy
+        assert len(combined.outputs) == (2 if batch else 1)
+        closes.append(True)
+        original_close_app()
+
+    monkeypatch.setattr(window, "close_app", close_app)
+    monkeypatch.setattr(window, "_confirm_manual_close", lambda: pytest.fail("Automatic close prompted for confirmation"))
     combined.start_or_cancel()
     assert all(frame.isHidden() for frame in combined.configuration_cards)
     assert not combined.details.isHidden()
@@ -122,10 +138,31 @@ def test_build_both_compiles_application_then_every_installer(window, tmp_path, 
     assert len(set(combined.outputs)) == expected
     assert all(Path(path).read_bytes() == b"MZsetup" for path in combined.outputs)
     assert window.build_mode == "combined"
-    assert not window._is_closing
+    assert window._is_closing == close_after
     assert not window.building
+    assert len(closes) == int(close_after)
     assert all(config.name == "My product" and config.version == "1.2" for kind, config in events if kind == "installer")
     assert not hasattr(window.installer_panel.files_page, "use_combined_build")
+
+
+def test_standalone_installer_automatic_close_runs_normal_shutdown(window, monkeypatch):
+    window.set_build_mode("installer")
+    window.close_after_build.setChecked(True)
+    window.suppress_exit_dialogue_enabled = False
+    monkeypatch.setattr(window, "_confirm_manual_close",
+                        lambda: pytest.fail("Automatic close prompted for confirmation"))
+    page = window.installer_panel.finish_page
+    page.worker = Mock()
+    page.worker.isRunning.return_value = True
+    window.installer_panel.on_build_busy(True)
+    page.on_success("Setup.exe")
+    assert not window._is_closing
+    page.worker.isRunning.return_value = False
+    page.on_stopped()
+    assert window._is_closing
+    assert not window.building
+    assert not window.installer_panel.refresh_timer.isActive()
+    assert not window.workflow_controller.timer.isActive()
 
 
 @pytest.mark.parametrize("custom_folders", [False, True])
@@ -251,10 +288,14 @@ def test_summary_path_colours_and_literal_text(window, tmp_path, location):
 
 def test_application_failure_never_starts_installer(window, tmp_path, monkeypatch):
     combined, events = configure(window, tmp_path, monkeypatch, fail_application=True)
+    window.close_after_build.setChecked(True)
+    closes = []
+    monkeypatch.setattr(window, "close_app", lambda: closes.append(True))
     combined.start_or_cancel()
     wait_for(lambda: not combined.active)
     assert "failed" in combined.status.text().lower()
     assert not combined.outputs
+    assert not closes
     assert not any(kind == "installer" for kind, _ in events)
 
 
@@ -313,6 +354,9 @@ def test_cancel_during_application_never_builds_installer(window, tmp_path, monk
     from exe_builder.controllers.build_controller import BuildWorker
     from exe_builder.controllers.dotnet_publish_controller import DotnetPublishWorker
     combined, events = configure(window, tmp_path, monkeypatch, mode)
+    window.close_after_build.setChecked(True)
+    closes = []
+    monkeypatch.setattr(window, "close_app", lambda: closes.append(True))
 
     def wait_for_cancel(worker):
         while not worker.cancel_requested.is_set():
@@ -342,11 +386,15 @@ def test_cancel_during_application_never_builds_installer(window, tmp_path, monk
     assert "cancelled" in combined.status.text().lower()
     assert not events
     assert not window.building
+    assert not closes
 
 
 def test_cancel_during_installer_keeps_previous_setup(window, tmp_path, monkeypatch):
     from exe_builder.installer.build_setup import BuildThread, BuildCancelled
     combined, _ = configure(window, tmp_path, monkeypatch)
+    window.close_after_build.setChecked(True)
+    closes = []
+    monkeypatch.setattr(window, "close_app", lambda: closes.append(True))
     target = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())[0][2].output
     target.write_bytes(b"previous installer")
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.Yes)
@@ -363,11 +411,15 @@ def test_cancel_during_installer_keeps_previous_setup(window, tmp_path, monkeypa
     wait_for(lambda: not combined.active)
     assert target.read_bytes() == b"previous installer"
     assert "cancelled" in combined.status.text().lower()
+    assert not closes
 
 
 def test_later_installer_failure_preserves_completed_outputs(window, tmp_path, monkeypatch):
     from exe_builder.installer.build_setup import BuildThread
     combined, events = configure(window, tmp_path, monkeypatch, batch=True)
+    window.close_after_build.setChecked(True)
+    closes = []
+    monkeypatch.setattr(window, "close_app", lambda: closes.append(True))
     original = BuildThread.build
     attempts = []
 
@@ -382,6 +434,7 @@ def test_later_installer_failure_preserves_completed_outputs(window, tmp_path, m
     wait_for(lambda: not combined.active)
     assert "failure" in combined.status.text().lower()
     assert len(combined.outputs) == 1
+    assert not closes
     assert Path(combined.outputs[0]).read_bytes() == b"MZsetup"
     assert len([kind for kind, _ in events if kind == "application"]) == 2
 

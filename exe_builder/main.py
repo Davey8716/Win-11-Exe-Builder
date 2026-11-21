@@ -80,6 +80,7 @@ from exe_builder.ui.styles import (
     MAIN_FRAME_STYLE,
     TITLE_FRAME_STYLE,
     build_disabled_checkbox,
+    build_disabled_checkbox_without_checkmark,
     build_mode_button_font,
     button_base,
     qcolor_name,
@@ -1447,9 +1448,41 @@ class EXEBuilderApp(QWidget):
     def _show_build_options(self):
         """Open the compact dialog that contains the build option controls."""
         if not self.building:
+            self._sync_build_option_availability()
             # A mode switch can recreate the native handle; reapply DWM colours.
             apply_build_options_title_bar_style(self.build_options_dialog)
             self.build_options_dialog.exec()
+
+    def _sync_build_option_availability(self):
+        """Refresh shared build options for the selected mode and build state."""
+        installer_mode = self.build_mode in {"installer", "combined"}
+        available = (not installer_mode and not self.building
+                     and self.validation_controller._run_built_app_is_available())
+        output_input = (self.dotnet_output_input if self.build_mode == "dotnet"
+                        else self.output_path_input)
+        output = output_input.text().strip()
+        desktop = os.path.join(os.path.expanduser("~"), "Desktop")
+        output_is_desktop = bool(output and os.path.normcase(os.path.normpath(output))
+                                 == os.path.normcase(os.path.normpath(desktop)))
+        for checkbox, preference, enabled in (
+            (self.create_desktop_shortcut_after_build,
+             self.create_desktop_shortcut_after_build_enabled, available),
+            (self.pin_built_exe_after_build,
+             self.pin_built_exe_after_build_enabled,
+             available and (self.build_mode == "dotnet" or not output_is_desktop)),
+        ):
+            blocked = checkbox.blockSignals(True)
+            try:
+                checkbox.setChecked(bool(preference) and not installer_mode)
+            finally:
+                checkbox.blockSignals(blocked)
+            checkbox.setEnabled(enabled)
+            checkbox.setStyleSheet(
+                build_disabled_checkbox_without_checkmark() if installer_mode
+                else build_disabled_checkbox() if not enabled else "")
+        for checkbox in (self.minimize_after_build, self.close_after_build):
+            checkbox.setEnabled(not self.building)
+            checkbox.setStyleSheet(build_disabled_checkbox() if self.building else "")
 
     def _install_python_sidebar(self, python_frame, build_title_frame, build_frame):
         """Place the existing controls on focused pages without recreating them."""
@@ -3828,6 +3861,7 @@ class EXEBuilderApp(QWidget):
         else:
             workflow.combined.context = None
             workflow.combined.refresh()
+        self._sync_build_option_availability()
         if save and not getattr(self, "_loading_state", False):
             self.state_ctrl.save_preferences()
 

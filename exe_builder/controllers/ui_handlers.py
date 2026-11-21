@@ -478,6 +478,7 @@ class UIHandlers:
         self.app.pin_built_exe_after_build_enabled = bool(state)
         self.app.state_ctrl.save_state()
         self.app.validator.update_ui_state()
+        self.app.dotnet_publish_controller.refresh_ui()
 
     def disable_run_built_app_for_mass_datetime_selection(self, selection):
         """Disable the global launcher when one build creates several EXEs."""

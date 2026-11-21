@@ -255,6 +255,7 @@ def test_dotnet_build_all_publishes_each_variant_in_order(
     tmp_path, monkeypatch, selection, sequence,
 ):
     controller, _ = make_controller(tmp_path)
+    controller.app.pin_built_exe_after_build_enabled = True
     controller.app.dotnet_date_time_dropdown = DummyDateSelection(selection)
     controller.app.state_ctrl = SimpleNamespace(save_csharp_state=lambda: None, save_state=lambda: None)
     presented = []
@@ -300,6 +301,48 @@ def test_dotnet_build_all_publishes_each_variant_in_order(
     monkeypatch.setattr("exe_builder.controllers.dotnet_publish_controller.os.startfile", opened.append, raising=False)
     controller.open_output_folder()
     assert opened == [controller._completed_outputs[-1]]
+
+
+@pytest.mark.parametrize("enabled,success,desktop,combined,expected", [
+    (True, True, False, False, "pin"),
+    (False, True, False, False, "post"),
+    (True, True, True, False, "pin"),
+    (True, False, False, False, None),
+    (True, True, False, True, None),
+])
+def test_single_dotnet_publish_pins_before_other_post_build_actions(
+        tmp_path, monkeypatch, enabled, success, desktop, combined, expected):
+    controller, _ = make_controller(tmp_path)
+    if desktop:
+        output = tmp_path / "Desktop"
+        output.mkdir()
+        controller.app.dotnet_output_input.value = str(output)
+        monkeypatch.setattr("exe_builder.controllers.dotnet_publish_controller.os.path.expanduser",
+                            lambda _: str(tmp_path))
+    controller.app.pin_built_exe_after_build_enabled = enabled
+    controller.app.state_ctrl = SimpleNamespace(save_csharp_state=lambda: None, save_state=lambda: None)
+    controller.app.workflow_controller = SimpleNamespace(
+        finished=lambda *_: combined, begin_run=lambda *_: None, timestamp=None,
+        record=lambda *_args, **_kwargs: None)
+    actions = []
+    controller.app.build_controller = SimpleNamespace(
+        _present_successful_build_outputs=lambda *_: None,
+        _start_pin_attempt=lambda path: actions.append(("pin", path)),
+        _run_success_post_build_action=lambda: actions.append(("post", None)),
+    )
+    controller.validation_error = lambda check_sdk=False: ""
+    controller.refresh_ui = lambda: None
+    FakeWorker.commands = []
+    monkeypatch.setattr("exe_builder.controllers.dotnet_publish_controller.QThread", FakeThread)
+    monkeypatch.setattr("exe_builder.controllers.dotnet_publish_controller.DotnetPublishWorker", FakeWorker)
+    monkeypatch.setattr("exe_builder.controllers.dotnet_publish_controller.sync_published_tray_icon", lambda *_: None)
+    controller.publish()
+    (controller._publication.staged / f"{controller._publish_name}.exe").write_bytes(b"published")
+    controller._on_publish_finished(0 if success else 1, "" if success else "Failed")
+    assert [action for action, _ in actions] == ([expected] if expected else [])
+    if expected == "pin":
+        assert actions[0][1] == controller._completed_outputs[0]
+        assert (Path(actions[0][1]) / "Tool.exe").is_file()
 
 
 @pytest.mark.parametrize("cancelled", [False, True])

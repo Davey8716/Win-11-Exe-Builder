@@ -103,7 +103,7 @@ re-entry or explicit removal of its password requirement before building.
 * Provide global build options for opening the output directory, minimizing or closing after a build, exit confirmation, and tooltips
 * Environment Sync for scanning and matching package sets across local Python installs
 * Save and restore named build setups for either mode, with import and export options
-* Optionally run the built app or attempt to pin a Python build to the Windows taskbar
+* Optionally run the built app or attempt to pin a Python or C# .NET build to the Windows taskbar
 
 ## Side tab workflow
 
