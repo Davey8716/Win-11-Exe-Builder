@@ -96,6 +96,10 @@ PyInstaller, or Inno Setup. Builds are unsigned.
 
 The installer supports documents, shortcuts, current-user and all-users installation,
 password protection, optional payload encryption, and a graphical uninstaller.
+Cancelled or failed installations offer **Retry** on the installation page once
+the previous attempt has stopped. Successful uninstallation shows 100% for three
+seconds, then closes automatically without a Close button. Failed or cancelled
+uninstalls stay open for retry.
 All-users installation requests administrator permission. Run Installer is an explicit
 action after building; cancellation preserves settings and existing setup output.
 

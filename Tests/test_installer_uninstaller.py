@@ -320,6 +320,26 @@ class UninstallerTests(unittest.TestCase):
                     self.assertEqual(start.call_count, int(automatic))
                 window.close()
 
+    def test_unsuccessful_uninstall_stays_open_for_retry(self):
+        for outcome in ("cancelled", "failed"):
+            with self.subTest(outcome=outcome):
+                with patch("exe_builder.installer.uninstaller_runtime.read_record", return_value=self.record):
+                    window = UninstallerWindow(self.root / "install.json")
+                try:
+                    window.show()
+                    if outcome == "cancelled":
+                        window.cancelled()
+                    else:
+                        window.failed("fixture failure")
+                    APP.processEvents()
+                    self.assertFalse(window.close_timer.isActive())
+                    self.assertTrue(window.isVisible())
+                    self.assertEqual(window.action.text(), "Retry")
+                    self.assertTrue(window.action.isEnabled())
+                    self.assertFalse(window.complete)
+                finally:
+                    window.close()
+
     def test_completion_starts_cleanup_and_close_finishes_it(self):
         metadata = self.root / "completed"
         metadata.mkdir()
@@ -330,14 +350,26 @@ class UninstallerTests(unittest.TestCase):
         window.script = cleanup_script(metadata)
         window.wscript = Path(os.environ["SystemRoot"]) / "System32/wscript.exe"
         try:
+            window.show()
             with patch("exe_builder.installer.uninstaller_runtime.unregister") as unregister:
                 window.succeeded(["changed.txt"])
             self.assertTrue(window.complete)
             unregister.assert_called_once()
             self.assertIn("1 modified file", window.message.text())
-            self.assertEqual(window.action.text(), "Close")
+            self.assertTrue(window.action.isHidden())
+            self.assertTrue(window.cancel.isHidden())
+            self.assertEqual(window.progress.value(), 100)
+            self.assertTrue(window.close_timer.isActive())
+            self.assertEqual(window.close_timer.interval(), 3000)
             self.assertTrue((metadata / "install.json").exists())
-            window.close()
+            APP.processEvents()
+            self.assertTrue(window.isVisible())
+            deadline = time.monotonic() + 5
+            while window.isVisible() and time.monotonic() < deadline:
+                APP.processEvents()
+                time.sleep(.01)
+            self.assertFalse(window.isVisible())
+            self.assertTrue(window.cleanup_signalled)
             self.assertEqual(window.cleanup.wait(timeout=10), 0)
             self.assertFalse(metadata.exists())
         finally:

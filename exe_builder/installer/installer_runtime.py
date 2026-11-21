@@ -140,7 +140,7 @@ def _run_worker(script, job, directory, admin):
         shell.ShellExecuteExW.argtypes = [ctypes.POINTER(SHELLEXECUTEINFO)]
         if not shell.ShellExecuteExW(ctypes.byref(info)):
             code = ctypes.get_last_error()
-            raise RuntimeError("Administrator permission was cancelled. Go Back to retry." if code == 1223
+            raise RuntimeError("Administrator permission was cancelled. Click Retry to try again." if code == 1223
                                else f"Could not start installation (Windows error {code}).")
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
@@ -403,17 +403,27 @@ class InstallPage(QWizardPage):
         self.progress.setValue(0)
         self.progress.setFormat("%p%")
         layout.addWidget(self.progress)
+        self.retry = QPushButton("Retry")
+        self.retry.hide()
+        self.retry.clicked.connect(self.initializePage)
+        layout.addWidget(self.retry, alignment=Qt.AlignmentFlag.AlignRight)
         layout.addStretch()
 
     def initializePage(self):
+        if self.owner.installing or (self.task is not None and self.task.isRunning()):
+            return
+        self.task = None
         self.done = False
+        self.retry.hide()
+        self.retry.setEnabled(False)
+        self.completeChanged.emit()
         self.cancel_requested = threading.Event()
         self.progress.setValue(0)
         try:
             action = self.owner.install_action()
         except Exception as error:
             self.failure(str(error))
-            self.owner.button(QWizard.WizardButton.BackButton).setEnabled(True)
+            self.stopped()
             return
         self.owner.installing = True
         self.owner.button(QWizard.WizardButton.BackButton).setEnabled(False)
@@ -438,7 +448,7 @@ class InstallPage(QWizardPage):
 
     def failure(self, message):
         self.progress.setValue(0)
-        self.status.setText("Installation failed: " + message + "\nGo Back to change settings and retry.")
+        self.status.setText("Installation failed: " + message + "\nClick Retry to try again, or go Back to change settings.")
 
     def request_cancel(self):
         if not self.cancel_requested.is_set():
@@ -448,12 +458,14 @@ class InstallPage(QWizardPage):
 
     def cancelled(self):
         self.progress.setValue(0)
-        self.status.setText("Installation cancelled. Changes were rolled back. Go Back to retry.")
+        self.status.setText("Installation cancelled. Changes were rolled back. Click Retry to try again.")
 
     def stopped(self):
         self.owner.installing = False
         self.owner.button(QWizard.WizardButton.CancelButton).setEnabled(True)
         self.owner.button(QWizard.WizardButton.BackButton).setEnabled(not self.done)
+        self.retry.setVisible(not self.done)
+        self.retry.setEnabled(not self.done)
 
 
 class InstallerWizard(QWizard):

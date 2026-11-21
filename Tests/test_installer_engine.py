@@ -446,8 +446,14 @@ class SetupTests(unittest.TestCase):
         APP.processEvents()
         self.assertIn("simulated install failure", wizard.install_page.status.text())
         self.assertTrue(wizard.button(QWizard.WizardButton.BackButton).isEnabled())
-        wizard.back()
-        self.assertEqual(wizard.currentPage().title(), "Ready to install")
+        self.assertTrue(wizard.install_page.retry.isEnabled())
+        wizard.install_action = lambda: lambda progress: None
+        wizard.install_page.retry.click()
+        self.assertTrue(wizard.install_page.task.wait(5000))
+        APP.processEvents()
+        self.assertTrue(wizard.install_page.done)
+        self.assertTrue(wizard.install_page.retry.isHidden())
+        self.assertIs(wizard.currentPage(), wizard.install_page)
         wizard.close()
 
     def test_cancel_button_requests_install_cancellation(self):
@@ -470,17 +476,50 @@ class SetupTests(unittest.TestCase):
             self.assertIs(wizard.currentPage(), page)
             cancel = wizard.button(QWizard.WizardButton.CancelButton)
             self.assertTrue(cancel.isEnabled())
+            running_task = page.task
+            page.initializePage()
+            self.assertIs(page.task, running_task)
             cancel.click()
             self.assertTrue(page.cancel_requested.is_set())
             self.assertTrue(page.task.wait(5000))
             APP.processEvents()
             self.assertIn("Installation cancelled", page.status.text())
             self.assertTrue(wizard.button(QWizard.WizardButton.BackButton).isEnabled())
+            self.assertTrue(page.retry.isEnabled())
+            old_cancellation = page.cancel_requested
+            wizard.install_action = lambda: lambda progress: None
+            page.retry.click()
+            self.assertIsNot(page.cancel_requested, old_cancellation)
+            self.assertFalse(page.cancel_requested.is_set())
+            self.assertTrue(page.task.wait(5000))
+            APP.processEvents()
+            self.assertTrue(page.done)
+            self.assertIs(wizard.currentPage(), page)
         finally:
             if page.task and page.task.isRunning():
                 page.cancel_requested.set()
                 page.task.wait(5000)
             APP.processEvents()
+            wizard.close()
+
+
+    def test_install_preparation_failure_can_retry_on_same_page(self):
+        manifest = self.config.manifest()
+        manifest.update(security={}, documents={}, files={}, mode="lowest")
+        wizard = runtime.InstallerWizard(manifest)
+        page = wizard.install_page
+        try:
+            with patch.object(wizard, "install_action", side_effect=ValueError("preparation failed")):
+                page.initializePage()
+            self.assertFalse(wizard.installing)
+            self.assertTrue(page.retry.isEnabled())
+            self.assertIsNone(page.task)
+            wizard.install_action = lambda: lambda progress: None
+            page.retry.click()
+            self.assertTrue(page.task.wait(5000))
+            APP.processEvents()
+            self.assertTrue(page.done)
+        finally:
             wizard.close()
 
 

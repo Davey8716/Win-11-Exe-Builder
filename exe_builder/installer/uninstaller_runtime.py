@@ -257,6 +257,10 @@ class UninstallerWindow(QWidget):
         self.complete = False
         self.cleanup_signalled = False
         self.task = None
+        self.close_timer = QTimer(self)
+        self.close_timer.setSingleShot(True)
+        self.close_timer.setInterval(3000)
+        self.close_timer.timeout.connect(self.close)
         self.setWindowTitle("Uninstall " + self.record["name"])
         self.setMinimumSize(700, 420)
         layout = QVBoxLayout(self)
@@ -371,8 +375,8 @@ class UninstallerWindow(QWidget):
                              + (f"\n\n{len(preserved)} modified file(s) were preserved." if preserved else ""))
         self.progress.setValue(100)
         self.cancel.hide()
-        self.action.setText("Close")
-        self.action.setEnabled(True)
+        self.action.hide()
+        self.close_timer.start()
 
     def failed(self, message):
         self.busy = False
@@ -395,6 +399,7 @@ class UninstallerWindow(QWidget):
                     QMessageBox.critical(self, "Cleanup could not finish", str(error))
                     event.ignore()
                     return
+            self.close_timer.stop()
             event.accept()
 
 
