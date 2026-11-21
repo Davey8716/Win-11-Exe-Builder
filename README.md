@@ -33,8 +33,19 @@ Compiler Settings, and Build Installer. Earlier unlocked tabs remain available f
 Valid sections show green frames and completion wording. Build Installer is enabled for
 standalone builds when the complete configuration and required build tools are ready.
 
-For standalone installer builds, select the application EXE manually and include
-its required supporting files and folders, including PyInstaller's `_internal`.
+On **Application Info**, the separate **Use Python saved configuration** dropdown
+lists saved Python configurations with a matching EXE in their output folder.
+Selecting one copies it into the installer draft and fills the application
+name, interpreter, icon, installer output folder, and setup filename. A single matching
+existing build supplies its EXE and supporting files automatically; multiple matches
+open a build chooser. If your configuration is missing, build it in the Python tab
+and return to Installer Builder. If you cancel the chooser, you can select an EXE
+on **Application Files**. Selection does not
+start a build. Version, publisher, documentation, and other installer-only settings
+remain as entered. Saved Python configuration changes do not update the draft automatically.
+
+You can also select the application EXE manually and include its required supporting
+files and folders, including PyInstaller's `_internal`.
 
 To build the application and installer together, configure Python EXE Builder or
 C# .NET Publish, then configure Installer Builder. Build Both automatically supplies

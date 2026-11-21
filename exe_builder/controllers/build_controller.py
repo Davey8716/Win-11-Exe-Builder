@@ -1,7 +1,7 @@
 import datetime,os,sys,subprocess,time,warnings,threading
 from PySide6.QtWidgets import QMessageBox
 from ..build.bundle_validation import validate_bundle_inputs
-from ..build.output_name import executable_name_error
+from ..build.output_name import executable_name_error, python_version_suffix
 from ..build.output_publication import OutputPublication, project_data_snapshot, protect_source
 from ..build.external_python import external_python_environment
 from ..build.taskbar_pin import PIN_IMPLEMENTATION_VERSION, pin_executable
@@ -438,20 +438,7 @@ class BuildController(QObject):
         QTimer.singleShot(300, self._tick_eta)
 
     def _get_python_version_suffix(self):
-        python_path = getattr(self.app, "python_interpreter_path", "")
-        version = "py"
-
-        if python_path:
-            try:
-                parent = os.path.basename(os.path.dirname(python_path)).lower()
-                if parent.startswith("python"):
-                    raw = parent.replace("python", "")
-                    if raw.isdigit():
-                        version = f"py{raw[0]}.{raw[1:]}" if len(raw) > 1 else f"py{raw}"
-            except Exception:
-                pass
-
-        return version
+        return python_version_suffix(getattr(self.app, "python_interpreter_path", ""))
 
     def _get_datetime_region_identifier(self):
         if not getattr(self.app, "append_datetime", False):

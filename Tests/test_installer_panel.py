@@ -47,6 +47,235 @@ def panel(tmp_path):
     app.processEvents()
 
 
+def python_source_setup(tmp_path, name="Demo", **changes):
+    script = tmp_path / "main.py"
+    script.write_text("print('hello')")
+    setup = dict(name=name, name_mode="custom", output=str(tmp_path),
+                 interpreter=sys.executable, script=str(script), icon="",
+                 datetime_format=None, append_py_version=False, console_mode="windowed")
+    setup.update(changes)
+    return setup
+
+
+def python_source_build(tmp_path, name="Demo"):
+    folder = tmp_path / name
+    folder.mkdir(exist_ok=True)
+    executable = folder / (name + ".exe")
+    executable.write_bytes(b"MZ")
+    return executable
+
+
+def test_python_source_applies_payload_and_preserves_installer_settings(panel, tmp_path):
+    setup = python_source_setup(tmp_path)
+    executable = python_source_build(tmp_path)
+    support = executable.parent / "_internal"
+    support.mkdir()
+    data = executable.parent / "data.txt"
+    data.write_text("data")
+    panel.host.saved_build_setups = [setup]
+    source = panel.python_config_source
+    source.refresh()
+    panel.info_page.version_input.setText("2.0")
+    panel.info_page.publisher_input.setText("Publisher")
+    panel.info_page.website_input.setText("https://example.com")
+    panel.compiler_page.icon_input.setText("old.ico")
+    panel.compiler_page.encrypt_files.setChecked(True)
+    panel.compiler_page.password_input.setText("secret")
+    panel.shortcuts_page.desktop_shortcut.setChecked(True)
+    panel.info_page.sync_exe_name.setChecked(True)
+    panel.compiler_page.sync_exe_name.setChecked(True)
+    panel.files_page.add_paths(["old-file"], "file")
+    source.dropdown.setCurrentIndex(1)
+    source.dropdown.activated.emit(1)
+    assert panel.info_page.name_input.text() == "Demo"
+    assert panel.info_page.version_input.text() == "2.0"
+    assert panel.info_page.publisher_input.text() == "Publisher"
+    assert panel.info_page.website_input.text() == "https://example.com"
+    assert panel.folder_page.folder_input.text() == "Demo"
+    assert panel.shortcuts_page.folder_input.text() == "Demo"
+    assert panel.shortcuts_page.desktop_shortcut.isChecked()
+    assert panel.files_page.executable_input.text() == str(executable)
+    assert set(panel.files_page.selected_entries()) == {("folder", str(support)), ("file", str(data))}
+    assert panel.compiler_page.icon_input.text() == ""
+    assert panel.compiler_page.filename_input.text() == "Demo_Setup"
+    assert panel.compiler_page.output_folder_input.text() == str(tmp_path)
+    assert panel.compiler_page.python_input.text() == sys.executable
+    assert panel.compiler_page.password_input.text() == "secret"
+    assert not panel.info_page.name_input.isReadOnly()
+    assert not panel.compiler_page.filename_input.isReadOnly()
+    assert panel.preset_dropdown.currentIndex() == 0
+    assert "applied" in source.status.text()
+
+
+def test_python_source_switch_missing_build_clears_old_payload(panel, tmp_path):
+    first = python_source_setup(tmp_path)
+    second = python_source_setup(tmp_path, "Other", icon=str(tmp_path / "missing.ico"))
+    other_executable = python_source_build(tmp_path, "Other")
+    executable = python_source_build(tmp_path)
+    panel.host.saved_build_setups = [first, second]
+    source = panel.python_config_source
+    source.refresh()
+    source.activate(1)
+    assert panel.files_page.executable_input.text() == str(executable)
+    panel.folder_page.folder_edited = True
+    panel.folder_page.folder_input.setText("Custom folder")
+    panel.shortcuts_page.folder_edited = True
+    panel.shortcuts_page.folder_input.setText("Custom menu")
+    panel.files_page.add_paths(["old.txt"], "file")
+    panel.finish_page.output = "OldSetup.exe"
+    panel.finish_page.artifact_exists = True
+    other_executable.unlink()
+    source.activate(2)
+    assert panel.info_page.name_input.text() == "Other"
+    assert panel.folder_page.folder_input.text() == "Custom folder"
+    assert panel.shortcuts_page.folder_input.text() == "Custom menu"
+    assert panel.files_page.executable_input.text() == ""
+    assert not panel.files_page.selected_entries()
+    assert panel.finish_page.output is None
+    assert not panel.finish_page.artifact_exists
+    assert panel.compiler_page.filename_input.text() == "Other_Setup"
+    assert "Select an EXE" in source.status.text()
+    assert "Icon is missing" in source.status.text()
+
+
+@pytest.mark.parametrize("accept", [True, False])
+def test_python_source_ambiguous_builds_require_choice(panel, tmp_path, monkeypatch, accept):
+    setup = python_source_setup(tmp_path, datetime_format="%Y-%m-%d")
+    first = python_source_build(tmp_path, "Demo_ISO_2026-11-20")
+    second = python_source_build(tmp_path, "Demo_ISO_2026-11-21")
+    panel.host.saved_build_setups = [setup]
+    source = panel.python_config_source
+    source.refresh()
+    chooser = Mock(return_value=(str(second), accept))
+    monkeypatch.setattr("exe_builder.installer.python_config_source.QInputDialog.getItem", chooser)
+    source.activate(1)
+    assert chooser.call_args.args[3] == [str(first), str(second)]
+    assert panel.files_page.executable_input.text() == (str(second) if accept else "")
+    assert panel.compiler_page.filename_input.text() == (
+        "Demo_ISO_2026-11-21_Setup" if accept else "Demo_Setup")
+
+
+def test_python_source_refresh_never_reapplies_and_loading_installer_resets_it(panel, tmp_path):
+    python_source_build(tmp_path)
+    panel.host.saved_build_setups = [python_source_setup(tmp_path)]
+    source = panel.python_config_source
+    source.refresh()
+    assert source.dropdown.count() == 2
+    assert source.dropdown.itemData(1, Qt.ToolTipRole).endswith("\n")
+    source.dropdown.setCurrentIndex(1)
+    source.activate(1)
+    panel.info_page.name_input.setText("Manual name")
+    snapshot = capture_settings(panel, normalize=False)
+    source.refresh()
+    assert source.dropdown.currentIndex() == 1
+    assert capture_settings(panel, normalize=False) == snapshot
+    saved = panel.preset_store.save("From Python", capture_settings(panel))
+    panel.info_page.name_input.setText("Changed")
+    panel.refresh_presets(saved["id"])
+    assert panel.load_selected_setup()
+    assert panel.info_page.name_input.text() == "Manual name"
+    assert source.dropdown.currentIndex() == 0
+    assert not source.status.text()
+    panel.host.saved_build_setups = []
+    source.refresh()
+    assert source.dropdown.count() == 1
+    assert panel.info_page.name_input.text() == "Manual name"
+
+
+def test_python_source_folder_naming_busy_and_explicit_selection(panel, tmp_path):
+    python_source_build(tmp_path, tmp_path.name)
+    panel.host.saved_build_setups = [python_source_setup(tmp_path, name_mode="folder")]
+    source = panel.python_config_source
+    source.refresh()
+    panel.info_page.name_input.setText("Keep")
+    source.dropdown.setCurrentIndex(1)
+    assert panel.info_page.name_input.text() == "Keep"
+    panel.host.building = True
+    panel.update_delete_setup_action()
+    assert not source.dropdown.isEnabled()
+    source.activate(1)
+    assert panel.info_page.name_input.text() == "Keep"
+    panel.host.building = False
+    panel.update_delete_setup_action()
+    assert source.dropdown.isEnabled()
+    source.activate(1)
+    assert panel.info_page.name_input.text() == tmp_path.name
+
+
+def test_python_source_refresh_on_entry_and_duplicate_labels(panel, tmp_path):
+    first = python_source_setup(tmp_path)
+    other = tmp_path / "other"
+    other.mkdir()
+    second = python_source_setup(other)
+    first_build = python_source_build(tmp_path)
+    python_source_build(other)
+    unbuilt = python_source_setup(other, "Unbuilt")
+    source = panel.python_config_source
+    panel.host.saved_build_setups = [first, second, unbuilt]
+    panel.show()
+    QApplication.processEvents()
+    assert source.dropdown.count() == 3
+    assert source.dropdown.itemText(1) != source.dropdown.itemText(2)
+    assert first["script"] in source.dropdown.itemData(1, Qt.ToolTipRole)
+    source.dropdown.setCurrentIndex(1)
+    source.activate(1)
+    panel.info_page.name_input.setText("Edited")
+    first_build.unlink()
+    panel.source_timer.timeout.emit()
+    assert source.dropdown.count() == 2
+    assert source.dropdown.currentIndex() == 0
+    assert panel.info_page.name_input.text() == "Edited"
+    python_source_build(tmp_path)
+    panel.source_timer.timeout.emit()
+    assert source.dropdown.count() == 3
+    assert panel.info_page.name_input.text() == "Edited"
+
+
+def test_python_source_build_disappearing_during_choice_clears_payload(panel, tmp_path, monkeypatch):
+    panel.host.saved_build_setups = [python_source_setup(tmp_path, datetime_format="%Y-%m-%d")]
+    first = python_source_build(tmp_path, "Demo_ISO_2026-11-20")
+    python_source_build(tmp_path, "Demo_ISO_2026-11-21")
+    source = panel.python_config_source
+    source.refresh()
+    panel.files_page.executable_input.setText("previous.exe")
+    panel.files_page.add_paths(["old.txt"], "file")
+
+    def choose(*_):
+        first.unlink()
+        return str(first), True
+
+    monkeypatch.setattr("exe_builder.installer.python_config_source.QInputDialog.getItem", choose)
+    source.activate(1)
+    assert panel.files_page.executable_input.text() == ""
+    assert not panel.files_page.selected_entries()
+    assert "no longer exists" in source.status.text()
+
+
+@pytest.mark.parametrize("selection,append_version,names", [
+    (None, False, ["Demo"]),
+    (None, True, ["Demo_py3.10"]),
+    ("%Y-%m-%d", False, ["Demo_ISO_2026-11-21"]),
+    ("%d-%m-%Y_%H-%M", True, ["Demo_UK_21-11-2026_13-45_py3.10"]),
+    ("__BUILD_ALL_DATETIME_OUTPUTS__", False,
+     ["Demo", "Demo_ISO_2026-11-21", "Demo_UK_21-11-2026_13-45", "Demo_USA_11-21-2026"]),
+    ("__BUILD_ALL_UK_DATETIME_OUTPUTS__", False, ["Demo_UK_21-11-2026_13-45"]),
+])
+def test_python_source_matches_complete_names_only(tmp_path, selection, append_version, names):
+    from exe_builder.installer.python_config_source import matching_builds
+    setup = python_source_setup(tmp_path, datetime_format=selection, append_py_version=append_version,
+                                interpreter="C:/Python310/python.exe")
+    expected = [python_source_build(tmp_path, name) for name in names]
+    for unrelated in ("DemoOther", "Demo_Setup", "Demo_ISO_2026-99-99", "Demo_UK_bad", ".exe-builder-Demo"):
+        python_source_build(tmp_path, unrelated)
+    nested = tmp_path / "build"
+    nested.mkdir()
+    python_source_build(nested, "Demo")
+    assert set(matching_builds(setup)) == set(expected)
+    for executable in expected:
+        executable.unlink()
+    assert matching_builds(setup) == []
+
+
 @pytest.mark.parametrize("outcome", ["success", "failure", "cancelled"])
 @pytest.mark.parametrize("after_build", ["none", "close", "minimize"])
 @pytest.mark.parametrize("combined_active", [False, True])

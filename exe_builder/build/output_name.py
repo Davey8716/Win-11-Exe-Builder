@@ -3,6 +3,15 @@ import ntpath
 import re
 
 
+def python_version_suffix(python_path):
+    parent = ntpath.basename(ntpath.dirname(python_path or "")).lower()
+    if parent.startswith("python"):
+        raw = parent[len("python"):]
+        if raw.isdigit():
+            return f"py{raw[0]}.{raw[1:]}" if len(raw) > 1 else f"py{raw}"
+    return "py"
+
+
 def output_folder_name(path):
     path = (path or "").strip()
     if not path:

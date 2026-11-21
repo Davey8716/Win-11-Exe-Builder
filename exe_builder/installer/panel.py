@@ -23,6 +23,7 @@ from .source_paths import audit_sources
 from .setup_config import SetupConfig
 from .validation import PENDING, ValidationCoordinator
 from .setup_presets import PresetStore, capture_settings, restore_settings
+from .python_config_source import PythonConfigSource
 from exe_builder.ui.saved_setup_context_menu import SavedSetupContextMenu
 from exe_builder.ui.styles import (
     Colors, qcolor_name, build_mode_button_font, vertical_scrollbar_style,
@@ -182,6 +183,7 @@ class InstallerPanel(QWidget):
         self.install_mode_page = SetupInstallModePage()
         self.compiler_page = CompilerSettingsPage(defer_validation=True)
         self.finish_page = FinishSetupPage(self)
+        self.python_config_source = PythonConfigSource(self)
         self.sections = [
             ("Saved Configurations", saved), ("Application Info", self.info_page),
             ("Application Folder", self.folder_page), ("Application Files", self.files_page),
@@ -298,7 +300,8 @@ class InstallerPanel(QWidget):
             for field in content.findChildren(QCheckBox) + content.findChildren(QRadioButton):
                 field.toggled.connect(self.settings_changed)
             for field in content.findChildren(QComboBox):
-                field.currentIndexChanged.connect(self.settings_changed)
+                if field is not self.python_config_source.dropdown:
+                    field.currentIndexChanged.connect(self.settings_changed)
         model = self.files_page.files_list.model()
         for signal in (model.rowsInserted, model.rowsRemoved, model.dataChanged):
             signal.connect(self.settings_changed)
@@ -314,6 +317,10 @@ class InstallerPanel(QWidget):
         self.refresh()
         from exe_builder.ui.ui_diagnostics import UIDiagnostics
         self.diagnostics = UIDiagnostics.from_environment(self)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.python_config_source.refresh()
 
     def _installer_state_path(self):
         from pathlib import Path
@@ -418,7 +425,10 @@ class InstallerPanel(QWidget):
         return self._build_error
 
     def _poll_sources(self):
-        if self.isVisible() and not self._source_pending:
+        if not self.isVisible() or self._restoring or self.host.building or self.finish_page.busy:
+            return
+        self.python_config_source.refresh()
+        if not self._source_pending:
             self.check_sources()
 
     def check_sources(self, purpose=None):
@@ -652,6 +662,7 @@ class InstallerPanel(QWidget):
 
     def update_delete_setup_action(self):
         busy = self.finish_page.busy or self.host.building
+        self.python_config_source.dropdown.setEnabled(not busy)
         self.preset_dropdown.setEnabled(not busy)
         self.build_preset_dropdown.setEnabled(not busy)
         self.delete_setup_button.setEnabled(
@@ -808,6 +819,7 @@ class InstallerPanel(QWidget):
             preset = self.preset_store.load(preset_id) if preset_id else None
             self._restoring = True
             restore_settings(self, preset["settings"] if preset else self.default_settings)
+            self.python_config_source.reset()
             self.active_preset_id = preset["id"] if preset else None
             self.active_preset_name = preset["name"] if preset else ""
             self._saved_preset_settings = preset["settings"] if preset else None

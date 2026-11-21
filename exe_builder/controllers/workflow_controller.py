@@ -257,6 +257,7 @@ class WorkflowController:
                 panel.refresh_presets()
                 panel.save_active_setup()
             panel.files_page.executable_input.setText(artifact.executable)
+            panel.python_config_source.reset()
             panel.files_page.files_list.clear()
             for kind, path in entries:
                 panel.files_page.add_paths([path], kind)

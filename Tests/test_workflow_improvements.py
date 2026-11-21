@@ -233,6 +233,34 @@ def test_missing_handoff_does_not_mutate_installer(window, tmp_path):
     assert window.installer_panel.info_page.name_input.text() == "Keep"
 
 
+def test_installer_python_source_uses_saved_list_without_changing_python_draft(window, tmp_path):
+    built = artifact(tmp_path)
+    script = tmp_path / "main.py"
+    script.write_text("print('hello')")
+    setup = dict(name="App", name_mode="custom", interpreter=sys.executable,
+                 script=str(script), output=str(tmp_path), icon="",
+                 datetime_format=None, append_py_version=False, console_mode="windowed")
+    window.saved_build_setups = [setup]
+    window._populate_saved_build_setups()
+    before = window._current_build_setup()
+    window.show()
+    window.set_build_mode("installer")
+    QApplication.processEvents()
+    panel = window.installer_panel
+    source = panel.python_config_source
+    assert source.dropdown.count() == 2
+    assert source.dropdown.itemText(1) == window.saved_build_setup_dropdown.itemText(1)
+    source.dropdown.setCurrentIndex(1)
+    source.dropdown.activated.emit(1)
+    assert panel.files_page.executable_input.text() == built.executable
+    assert window._current_build_setup() == before
+    assert window.saved_build_setups == [setup]
+    assert panel.pages.currentIndex() == 1
+    QApplication.processEvents()
+    assert panel.pages.currentWidget().horizontalScrollBar().maximum() == 0
+    assert panel.grab().save(str(tmp_path / "python-config-autofill.png"))
+
+
 def test_installer_interpreter_is_independent_and_not_in_presets(window):
     window.set_build_mode("installer")
     panel = window.installer_panel
