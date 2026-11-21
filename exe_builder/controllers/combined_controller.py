@@ -220,9 +220,13 @@ class CombinedController(QWidget):
     def card(self, layout, heading, action):
         frame = QFrame()
         frame.setObjectName("configurationFrame")
+        frame.setProperty("buildReady", False)
         frame.setStyleSheet(MAIN_FRAME_STYLE + f"""
             QFrame#configurationFrame {{
                 border: 2px solid {qcolor_name(Colors.SUCCESS)};
+            }}
+            QFrame#configurationFrame[buildReady="false"] {{
+                border-color: {qcolor_name(Colors.ERROR)};
             }}
         """)
         content = QVBoxLayout(frame)
@@ -427,6 +431,12 @@ class CombinedController(QWidget):
                 except (KeyError, ValueError, OSError) as failure:
                     self.failure = str(failure)
         ready = not error and self.checked == context
+        for frame, can_build in zip(self.configuration_cards, (not error, ready)):
+            if frame.property("buildReady") != can_build:
+                frame.setProperty("buildReady", can_build)
+                frame.style().unpolish(frame)
+                frame.style().polish(frame)
+                frame.update()
         self.installer_status.setText("Checking installer settings…" if self.pending_check else
                                       "Installer ready to build" if ready else self.failure or "Configure the installer.")
         if self.phase == "idle":
