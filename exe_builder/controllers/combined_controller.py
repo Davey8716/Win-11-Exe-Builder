@@ -18,6 +18,8 @@ from ..build.external_python import external_python_environment
 from ..build.self_update import is_frozen_self_target, path_is_within
 from ..installer.setup_config import SetupConfig
 from ..installer.validation import ValidationCoordinator, validate_snapshot
+from ..ui.build_summary import BuildSummary, SummaryPathRow
+from ..installer.summary_paths import installation_folder, start_menu_folder
 from ..ui.styles import (BUILD_ACTION_BUTTON_SIZE, Colors, MAIN_FRAME_STYLE,
                          button_base, build_disabled_button, build_mode_button_font, filled_button,
                          COMBO_BOX_STYLE, qcolor_name)
@@ -226,19 +228,19 @@ class CombinedController(QWidget):
         content = QVBoxLayout(frame)
         title = QLabel(heading)
         title.setFont(QFont("Rubik", 14, QFont.Bold))
-        summary, status, button = QLabel(), QLabel(), QPushButton(action)
+        summary, status, button = BuildSummary(), QLabel(), QPushButton(action)
+        summary.pathActivated.connect(self.app.ui_handlers.open_summary_path_in_explorer)
         button.setFont(QFont("Rubik", 12, QFont.Bold))
         button.setFixedSize(*BUILD_ACTION_BUTTON_SIZE)
-        for label in (summary, status):
-            label.setFont(QFont("Rubik", 11, QFont.Bold))
-            label.setWordWrap(True)
-            label.setTextFormat(Qt.PlainText)
-        summary.setTextFormat(Qt.RichText)
-        for widget in (title, summary, status):
-            content.addWidget(widget)
+        status.setFont(QFont("Rubik", 11, QFont.Bold))
+        status.setWordWrap(True)
+        status.setTextFormat(Qt.PlainText)
+        content.addWidget(title)
+        content.addWidget(summary, 1)
+        content.addWidget(status)
         content.addWidget(button, alignment=Qt.AlignHCenter)
         button.setStyleSheet(button_base())
-        layout.addWidget(frame)
+        layout.addWidget(frame, 1)
         self.configuration_cards.append(frame)
         return summary, status, button
 
@@ -320,8 +322,9 @@ class CombinedController(QWidget):
         def path_value(value):
             return f'<span style="color: {qcolor_name(Colors.SUCCESS)};">{text(value)}</span>'
 
-        def path_row(label, value, placeholder="Not configured"):
-            return f"{text(label)}:<br>{path_value(value)}" if value else f"{text(label)}: {text(placeholder)}"
+        def path_row(label, value, placeholder="Not configured", target=None):
+            rendered = f"{text(label)}:<br>{path_value(value)}" if value else f"{text(label)}: {text(placeholder)}"
+            return SummaryPathRow(rendered, value if target is None else target)
 
         def render(rows):
             return '<div style="color: white;">' + "<br><br>".join(rows) + "</div>"
@@ -346,13 +349,14 @@ class CombinedController(QWidget):
                 plans = self.plan_outputs(context, datetime.now())
             except (KeyError, ValueError, OSError):
                 pass
-        application.append(f"EXE outputs ({len(plans)}, preview):" if plans else "EXE output: Not configured")
-        application.extend(path_value(Path(target) / (name + '.exe')) for name, target, _ in plans)
+        application.append(f"EXE outputs ({len(plans)}, preview): See below" if plans else "EXE output: Not configured")
+        application.extend(path_row(f"Output {index}", Path(target) / (name + ".exe"))
+                           for index, (name, target, _) in enumerate(plans, 1))
         resolved = plans[0][2] if plans else config
         if config.location in (0, 1):
             location = text(("Program Files", "Current user's application folder")[config.location])
             location += " / " + path_value(resolved.folder) if resolved.folder else ""
-            location = "Install location:<br>" + location
+            location = SummaryPathRow("Install location:<br>" + location, installation_folder(resolved))
         elif config.location == 2:
             destination = str(Path(config.custom_location) / resolved.folder) if config.custom_location else ""
             location = path_row("Install location", destination)
@@ -366,7 +370,7 @@ class CombinedController(QWidget):
                      f"Prompt for install mode: {yes_no(config.ask_mode)}",
                      f"Allow folder changes: {yes_no(config.allow_folder_change)}",
                      f"Desktop shortcut: {yes_no(config.shortcuts.get('desktop'))}",
-                     path_row("Start Menu folder", resolved.shortcuts.get("folder") if not config.shortcuts.get("no_folder", True) else "", "None"),
+                     path_row("Start Menu folder", resolved.shortcuts.get("folder") if not config.shortcuts.get("no_folder", True) else "", "None", target=start_menu_folder(resolved)),
                      f"Uninstaller: {yes_no(config.uninstaller.get('enabled', True))}",
                      f"Launch after installation: {yes_no(config.launch)}",
                      path_row("License", config.documents.get("license"), "None"),
@@ -374,12 +378,12 @@ class CombinedController(QWidget):
                      path_row("Installer Python", config.build_python),
                      f"Password protection: {yes_no(bool(config.password))}",
                      f"Encryption: {yes_no(config.encrypt)}",
-                     f"Installer outputs ({len(plans) or 1}, preview):"]
-        installer.extend(path_value(plan[2].output) for plan in plans)
+                     f"Installer outputs ({len(plans) or 1}, preview): See below"]
+        installer.extend(path_row(f"Output {index}", plan[2].output) for index, plan in enumerate(plans, 1))
         if not plans:
-            installer.append(path_value(config.output))
-        self.application_summary.setText(render(application))
-        self.installer_summary.setText(render(installer))
+            installer.append(path_row("Output 1", config.output))
+        self.application_summary.set_sections([("", application)], render(application))
+        self.installer_summary.set_sections([("", installer)], render(installer))
 
     def refresh(self):
         if getattr(self.app, "_loading_state", True):

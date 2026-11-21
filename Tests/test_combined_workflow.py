@@ -191,8 +191,8 @@ def test_missing_configuration_disables_build_both(window):
 def test_combined_summary_shows_planned_outputs_and_settings(window, tmp_path, monkeypatch, mode):
     combined, _ = configure(window, tmp_path, monkeypatch, mode, batch=True)
     plans = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())
-    application = combined.application_summary.text()
-    installer = combined.installer_summary.text()
+    application = combined.application_summary.toHtml()
+    installer = combined.installer_summary.toHtml()
     from html import escape
     from exe_builder.ui.styles import Colors, qcolor_name
     for name, target, config in plans:
@@ -226,9 +226,10 @@ def test_summary_path_colours_and_literal_text(window, tmp_path, location):
     combined.update_summary(("python", values, config, None, None), source)
 
     def check(label, green, white):
-        assert label.textFormat() == Qt.RichText
-        doc = QTextDocument()
-        doc.setHtml(label.text())
+        from PySide6.QtWidgets import QScrollArea
+        assert isinstance(label, QScrollArea)
+        assert label.horizontalScrollBarPolicy() == Qt.ScrollBarAlwaysOff
+        doc = label.document()
         for value, colour in [(v, Colors.SUCCESS) for v in green] + [(v, Colors.WHITE) for v in white]:
             cursor = doc.find(value)
             assert not cursor.isNull(), (value, doc.toPlainText())
@@ -399,3 +400,58 @@ def test_combined_logs_fill_space_and_configuration_can_return(window, tmp_path,
     QApplication.processEvents()
     assert all(not frame.isHidden() for frame in combined.configuration_cards)
     assert combined.details.isHidden()
+
+
+@pytest.mark.parametrize("mode", ["python", "dotnet"])
+def test_combined_summary_frames_scroll_with_actions_visible(window, tmp_path, monkeypatch, mode):
+    from PySide6.QtGui import QTextDocument
+
+    combined, _ = configure(window, tmp_path, monkeypatch, mode, batch=True)
+    window.show()
+    QApplication.processEvents()
+    for summary in (combined.application_summary, combined.installer_summary):
+        assert summary.verticalScrollBar().maximum() > 0
+        assert summary.horizontalScrollBar().maximum() == 0
+        assert all(label.width() == 205 for label, _ in summary.rows)
+        assert all("background-color:" in value.styleSheet() for _, value in summary.rows)
+        output = next(value for label, value in summary.rows if label.text() == "Output 1")
+        document = QTextDocument()
+        document.setHtml(output.text())
+        assert document.toPlainText().endswith(".exe")
+        summary.verticalScrollBar().setValue(50)
+    combined.refresh()
+    QApplication.processEvents()
+    assert combined.application_summary.verticalScrollBar().value() == 50
+    assert combined.installer_summary.verticalScrollBar().value() == 50
+    for button in (combined.configure_exe, combined.configure_installer, combined.start):
+        assert button.isVisible()
+        assert combined.rect().contains(button.mapTo(combined, button.rect().bottomRight()))
+    combined.grab().save(str(tmp_path / "combined-summary-rows.png"))
+
+
+@pytest.mark.parametrize("mode", ["python", "dotnet"])
+def test_combined_path_clicks_open_explorer_for_each_output(window, tmp_path, monkeypatch, mode):
+    from PySide6.QtCore import Qt
+    from exe_builder.controllers import ui_handlers
+    from exe_builder.ui.clickable_path_label import ClickablePathLabel
+
+    combined, _ = configure(window, tmp_path, monkeypatch, mode, batch=True)
+    outputs = [value for summary in (combined.application_summary, combined.installer_summary)
+               for label, value in summary.rows if label.text().startswith("Output ")]
+    assert len(outputs) == 4
+    for value in outputs:
+        assert isinstance(value, ClickablePathLabel)
+        path = Path(value.path())
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"MZ")
+    combined.update_summary(combined.context, combined.configuration()[1])
+    commands = []
+    with monkeypatch.context() as click:
+        click.setattr(ui_handlers.subprocess, "Popen", lambda command: commands.append(command))
+        click.setattr(ui_handlers, "QTimer", SimpleNamespace(singleShot=lambda *args: None))
+        for summary in (combined.application_summary, combined.installer_summary):
+            for label, value in summary.rows:
+                if label.text().startswith("Output "):
+                    assert value.cursor().shape() == Qt.PointingHandCursor
+                    QTest.mouseClick(value, Qt.LeftButton)
+    assert commands == [["explorer.exe", "/select,", value.path()] for value in outputs]

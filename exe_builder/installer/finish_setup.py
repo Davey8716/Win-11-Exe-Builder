@@ -9,9 +9,11 @@ from PySide6.QtCore import Signal, Qt, QTimer
 from PySide6.QtGui import QFont, QTextDocument
 from PySide6.QtWidgets import (
     QCheckBox, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QPlainTextEdit,
-    QProgressBar, QPushButton, QScrollArea, QFrame, QSizePolicy, QVBoxLayout, QWidget,
+    QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
 
+from ..ui.build_summary import BuildSummary, SummaryPathRow
+from .summary_paths import installation_folder, start_menu_folder
 from .build_setup import BuildThread
 from .setup_config import SetupConfig
 from .setup_presets import capture_settings
@@ -32,101 +34,6 @@ def prompt_setup_name(parent, text):
     name = dialog.textValue()
     dialog.deleteLater()
     return name, accepted
-
-
-class InstallerSummary(QScrollArea):
-    """Scrollable review with aligned labels and independently wrapping values."""
-
-    def __init__(self):
-        super().__init__()
-        self.setWidgetResizable(True)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setMinimumHeight(80)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.setFrameShape(QFrame.NoFrame)
-        self._document = QTextDocument(self)
-        self._sections = None
-        self._scroll_position = 0
-        self.rows = []
-        self.section_headings = []
-
-    def document(self):
-        return self._document
-
-    def toPlainText(self):
-        return self._document.toPlainText()
-
-    def set_sections(self, sections, html):
-        if sections == self._sections:
-            return
-        self._sections = sections
-        self._scroll_position = self.verticalScrollBar().value()
-        self._document.setHtml(html)
-        content = QWidget()
-        content.setMinimumWidth(0)
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(5)
-        self.rows = []
-        self.section_headings = []
-        from exe_builder.ui.styles import Colors, qcolor_name
-        for title, rows in sections:
-            heading = QLabel(title)
-            heading.setFont(QFont("Rubik", 12, QFont.Bold))
-            layout.addSpacing(7)
-            layout.addWidget(heading)
-            self.section_headings.append(heading)
-            for text in rows:
-                label_html, separator, value_html = text.partition(":")
-                if not separator:
-                    label_html, value_html = "Notes", text
-                if not value_html.strip():
-                    value_html = "None selected"
-                label_doc = QTextDocument()
-                label_doc.setHtml(label_html)
-                label = QLabel(label_doc.toPlainText())
-                label.setTextFormat(Qt.PlainText)
-                label.setFixedWidth(205)
-                label.setWordWrap(True)
-                value = QLabel(value_html.strip().removeprefix("<br>"))
-                value.setTextFormat(Qt.RichText)
-                value.setWordWrap(True)
-                value.setMinimumWidth(0)
-                value.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-                value.setStyleSheet(
-                    f"QLabel {{ color: white; background-color: {qcolor_name(Colors.DISABLED_BG)}; "
-                    f"border: 1px solid {qcolor_name(Colors.BORDER_DARK)}; padding: 2px 4px; }}"
-                )
-                for widget in (label, value):
-                    widget.setFont(QFont("Rubik", 11, QFont.Bold))
-                    widget.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-                    widget.setTextInteractionFlags(Qt.NoTextInteraction)
-                    widget.setFocusPolicy(Qt.NoFocus)
-                value.setMinimumHeight(value.fontMetrics().lineSpacing() * 2 + 2)
-                row = QHBoxLayout()
-                row.setContentsMargins(0, 0, 0, 0)
-                row.setSpacing(8)
-                row.addWidget(label)
-                row.addWidget(value, 1)
-                layout.addLayout(row)
-                self.rows.append((label, value))
-        layout.addStretch()
-        previous = self.takeWidget()
-        self.setWidget(content)
-        if previous is not None:
-            previous.deleteLater()
-        self._restore_scroll_position()
-        QTimer.singleShot(0, self._restore_scroll_position)
-
-    def _restore_scroll_position(self):
-        self.verticalScrollBar().setValue(self._scroll_position)
-
-    def reset_scroll(self):
-        self._scroll_position = 0
-        self._restore_scroll_position()
-
-    def setPlainText(self, text):
-        self.set_sections([("Summary unavailable", ["Details: " + escape(str(text))])], escape(str(text)))
 
 
 class FinishSetupPage(QWidget):
@@ -156,7 +63,8 @@ class FinishSetupPage(QWidget):
         intro = QLabel("Review your settings, then build the installer EXE. You can share it or run it to install your application.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
-        self.summary = InstallerSummary()
+        self.summary = BuildSummary()
+        self.summary.pathActivated.connect(window.host.ui_handlers.open_summary_path_in_explorer)
         layout.addWidget(self.summary, 1)
         self.status = QLabel("Ready to build.")
         self.status.setFont(QFont("Rubik", 12, QFont.Bold))
@@ -341,17 +249,18 @@ class FinishSetupPage(QWidget):
 
         from .theme import SUCCESS
 
-        def path_row(label, path, placeholder="Not specified", note=""):
+        def path_row(label, path, placeholder="Not specified", note="", target=None):
             label = escape(label)
             rendered = (f'<br><span style="color: {SUCCESS};">{escape(str(path))}</span>'
                         if path else " " + escape(placeholder))
-            return label + ":" + rendered + escape(note)
+            return SummaryPathRow(label + ":" + rendered + escape(note), path if target is None else target)
 
         preview, _, preview_note = self.window.folder_page.preview.text().partition("\n")
         _, _, preview_path = preview.partition(": ")
         preview_row = path_row("Example installation path", preview_path) if config.location != 2 or config.custom_location else "Example installation path: Enter a custom location above."
         if preview_note:
-            preview_row += "<br>" + escape(preview_note)
+            preview_row = SummaryPathRow(preview_row + "<br>" + escape(preview_note),
+                                         getattr(preview_row, "path", ""))
 
         shortcuts = config.shortcuts
         inactive = " (inactive without a Start Menu folder)" if shortcuts["no_folder"] else ""
@@ -365,7 +274,7 @@ class FinishSetupPage(QWidget):
             ("Application Folder", [
                 f"Installation location: {escape(self.window.folder_page.location_input.currentText())}",
                 path_row("Custom location", config.custom_location, note=" (inactive)" if config.location != 2 else ""),
-                path_row("Application folder", config.folder),
+                path_row("Application folder", config.folder, target=installation_folder(config)),
                 preview_row,
                 f"Allow installation folder changes: {yes_no(config.allow_folder_change)}",
             ]),
@@ -377,7 +286,7 @@ class FinishSetupPage(QWidget):
             ]),
             ("Application Shortcuts", [
                 f"Shortcut directly in the Start Menu: {yes_no(shortcuts['no_folder'])}",
-                path_row("Start Menu folder", shortcuts["folder"], note=inactive),
+                path_row("Start Menu folder", shortcuts["folder"], note=inactive, target=start_menu_folder(config)),
                 f"Allow Start Menu folder name changes: {yes_no(shortcuts['change'])}{inactive}",
                 f"Allow skipping Start Menu folder creation: {yes_no(shortcuts['skip'])}{inactive}",
                 f"Website shortcut: {yes_no(shortcuts['website'])}{inactive}",
@@ -403,7 +312,7 @@ class FinishSetupPage(QWidget):
                 path_row("Python interpreter", config.build_python, "Not selected"),
                 f"Python version: {escape(self.window.python_version or 'Not checked')}",
                 path_row("Output folder", output_folder, note=" (default)" if not config.output_folder else ""),
-                path_row("Installer filename", config.filename + ".exe"),
+                path_row("Installer filename", config.filename + ".exe", target=output),
                 path_row("Installer EXE", output),
                 path_row("Installer icon", config.icon, "Default installer icon"),
                 "Installer password: " + ("Set (hidden)" if config.password else

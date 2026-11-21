@@ -2091,3 +2091,41 @@ def test_installer_summary_rows_wrap_and_preserve_scroll(panel, tmp_path):
     assert summary.verticalScrollBar().value() == 0
     assert finish.build_button.isVisible()
     panel.grab().save(str(tmp_path / "installer-summary-rows.png"))
+
+
+def test_installer_summary_path_targets_and_explorer_connection(panel, tmp_path, monkeypatch):
+    from dataclasses import replace
+    from PySide6.QtCore import Qt
+    from exe_builder.installer.setup_config import SetupConfig
+    from exe_builder.ui.clickable_path_label import ClickablePathLabel
+
+    monkeypatch.setenv("ProgramData", str(tmp_path / "Common"))
+    main = tmp_path / "Main & app.exe"
+    main.write_bytes(b"MZ")
+    extra = tmp_path / "Extra & file.txt"
+    extra.write_text("data")
+    folder = tmp_path / "Extra folder"
+    folder.mkdir()
+    config = replace(SetupConfig.from_window(panel), executable=str(main),
+                     location=2, custom_location=str(tmp_path), folder="Installed app",
+                     mode="admin", output_folder=str(tmp_path), filename="Setup",
+                     files=[("file", str(extra)), ("file", str(main)), ("folder", str(folder))],
+                     icon=str(extra), documents=dict.fromkeys(("license", "before", "after"), str(extra)),
+                     shortcuts={**SetupConfig.from_window(panel).shortcuts, "folder": "My Menu", "no_folder": False})
+    monkeypatch.setattr(SetupConfig, "from_window", lambda _: config)
+    panel.finish_page.prepare()
+    rows = panel.finish_page.summary.rows
+    targets = {label.text(): value for label, value in rows}
+    for name, path in {"Main executable": main, "File": main, "Folder": folder,
+                       "Licence agreement file": extra, "Information before installation": extra,
+                       "Information after installation": extra, "Installer icon": extra,
+                       "Custom location": tmp_path, "Output folder": tmp_path,
+                       "Installer filename": tmp_path / "Setup.exe", "Installer EXE": tmp_path / "Setup.exe",
+                       "Application folder": tmp_path / "Installed app",
+                       "Start Menu folder": tmp_path / "Common/Microsoft/Windows/Start Menu/Programs/My Menu"}.items():
+        assert isinstance(targets[name], ClickablePathLabel)
+        assert targets[name].path() == str(path)
+    assert len([value for label, value in rows if label.text() == "File"]) == 2
+    assert not isinstance(targets["Website"], ClickablePathLabel)
+    QTest.mouseClick(targets["Main executable"], Qt.LeftButton)
+    panel.host.ui_handlers.open_summary_path_in_explorer.assert_called_once_with(str(main))
