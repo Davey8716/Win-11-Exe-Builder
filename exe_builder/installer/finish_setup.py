@@ -8,7 +8,7 @@ import time
 from PySide6.QtCore import Signal, Qt, QTimer
 from PySide6.QtGui import QFont, QTextDocument
 from PySide6.QtWidgets import (
-    QCheckBox, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QPlainTextEdit,
+    QCheckBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox, QPlainTextEdit,
     QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -29,7 +29,15 @@ def prompt_setup_name(parent, text):
     dialog.setWindowTitle("Save configuration")
     dialog.setLabelText("Saved configuration name:")
     dialog.setTextValue(text)
+    dialog.setOkButtonText("OK")
+    dialog.setCancelButtonText("Cancel")
     style_white_dialog(dialog)
+    for widget_type in (QLabel, QLineEdit, QPushButton):
+        for widget in dialog.findChildren(widget_type):
+            font = widget.font()
+            font.setBold(True)
+            widget.setFont(font)
+            widget.setStyleSheet("font-weight: bold;")
     accepted = bool(dialog.exec())
     name = dialog.textValue()
     dialog.deleteLater()
