@@ -5,7 +5,7 @@ import json
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMenu, QMessageBox, QPushButton
 
-from exe_builder.ui.styles import button_base
+from exe_builder.ui.styles import Colors, button_base, qcolor_name
 from exe_builder.ui.configuration_folder import ConfigurationFolderController
 
 
@@ -25,6 +25,12 @@ class ConfigurationMenu(QPushButton):
         self.setAcceptDrops(True)
         self.backup_menu = QMenu(self)
         self.backup_menu.setFont(font)
+        self.backup_menu.setStyleSheet(
+            f"QMenu {{ background: {qcolor_name(Colors.POPUP_BG)}; color: white; border: 1px solid black; }}"
+            "QMenu::item { padding: 6px 12px; }"
+            f"QMenu::item:selected:enabled {{ background: {qcolor_name(Colors.SELECTION_BG)}; }}"
+            f"QMenu::item:disabled {{ color: {qcolor_name(Colors.BUILD_DISABLED_TEXT)}; }}"
+        )
         self.actions_by_builder = {}
         for builder, label in (("python", "Python"), ("installer", "Installer")):
             for operation in ("import", "export"):
