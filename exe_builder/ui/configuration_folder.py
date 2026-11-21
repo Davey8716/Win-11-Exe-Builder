@@ -111,9 +111,7 @@ class ConfigurationImportPicker(ConfigurationDialog):
         self.files = QListWidget()
         self.files.setMinimumHeight(210)
         self.files.setAccessibleName("Configuration backups, newest first")
-        root = Path(controller.folder)
-        paths = sorted((p for p in root.iterdir() if p.is_file() and p.suffix.lower() == ".json"
-                        and controller.contains(p)), key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
+        paths = controller.import_backups().get(builder, [])
         for path in paths:
             item = QListWidgetItem(path.name)
             item.setData(Qt.UserRole, str(path))
@@ -135,6 +133,50 @@ class ConfigurationImportPicker(ConfigurationDialog):
 
 
 class ConfigurationFolderController:
+    def import_backups(self):
+        """List nonempty backups by builder, reusing metadata for unchanged files."""
+        previous = getattr(self, "_backup_metadata", {})
+        metadata = self._backup_metadata = {}
+        backups = {}
+        if not self.folder:
+            return backups
+        try:
+            paths = list(Path(self.folder).iterdir())
+        except OSError:
+            return backups
+        for path in paths:
+            if path.suffix.lower() != ".json" or not self.contains(path):
+                continue
+            try:
+                if not path.is_file():
+                    continue
+                stat = path.stat()
+                stamp = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+                cached_stamp, builder = previous.get(path, (None, None))
+                if stamp != cached_stamp:
+                    builder = None
+                    try:
+                        payload = json.loads(path.read_text(encoding="utf-8"))
+                    except ValueError:
+                        payload = None
+                    if (isinstance(payload, dict)
+                            and payload.get("format") == "win11-exe-builder-saved-setups"
+                            and isinstance(payload.get("saved_setups"), list)
+                            and payload["saved_setups"]):
+                        mode = payload.get("builder")
+                        if mode in ("python", "installer", "dotnet") and (
+                                payload.get("version") == 2 or
+                                (mode != "installer" and payload.get("version") == 1)):
+                            builder = mode
+                metadata[path] = (stamp, builder)
+                if builder:
+                    backups.setdefault(builder, []).append(path)
+            except OSError:
+                continue
+        for paths in backups.values():
+            paths.sort(key=lambda path: (metadata[path][0][0], path.name), reverse=True)
+        return backups
+
     def __init__(self, host):
         self.host = host
 

@@ -1959,7 +1959,8 @@ class EXEBuilderApp(QWidget):
         for name in ("export_python_build_setups_btn", "import_python_build_setups_btn"):
             button = getattr(self, name, None)
             if button is not None:
-                button.setEnabled(not busy)
+                can_import = self.configuration_menu_btn.actions_by_builder["python", "import"].isEnabled()
+                button.setEnabled(not busy and (name.startswith("export") or can_import))
 
     def _sync_saved_build_setup_selection(self):
         """Keep the loaded setup selected while its draft is being edited."""
@@ -2014,6 +2015,8 @@ class EXEBuilderApp(QWidget):
             controls.addWidget(button)
         controls.addStretch()
         export_btn.clicked.connect(lambda: self._export_saved_build_setups(mode))
+        import_btn.setStyleSheet(import_btn.styleSheet() +
+            f"QPushButton:disabled {{ color: {qcolor_name(Colors.BUILD_DISABLED_TEXT)}; }}")
         import_btn.clicked.connect(lambda: self._import_saved_build_setups(mode))
         layout.addLayout(controls)
         setattr(self, f"export_{mode}_build_setups_btn", export_btn)

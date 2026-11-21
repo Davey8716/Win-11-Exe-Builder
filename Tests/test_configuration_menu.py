@@ -80,10 +80,20 @@ def test_multiple_files_rejected(menu, tmp_path):
 
 
 def test_empty_state_and_busy_actions(menu, tmp_path):
+    menu.host.configuration_master_folder = str(tmp_path)
     menu.refresh_actions()
     for builder in ("python", "installer"):
-        assert menu.actions_by_builder[builder, "import"].isEnabled()
+        assert not menu.actions_by_builder[builder, "import"].isEnabled()
         assert not menu.actions_by_builder[builder, "export"].isEnabled()
+    for builder in ("python", "installer"):
+        (tmp_path / f"{builder}.json").write_text(json.dumps(dict(
+            format="win11-exe-builder-saved-setups", version=2, builder=builder,
+            saved_setups=[{"name": "Example"}],
+        )))
+        menu.refresh_actions()
+        assert menu.actions_by_builder[builder, "import"].isEnabled()
+        if builder == "python":
+            assert not menu.actions_by_builder["installer", "import"].isEnabled()
     menu.host.saved_build_setups = [{}]
     menu.host.installer_panel.preset_dropdown.count = lambda: 2
     menu.refresh_actions()
@@ -102,7 +112,12 @@ def test_empty_state_and_busy_actions(menu, tmp_path):
 
 @pytest.mark.parametrize("builder", ["python", "installer"])
 @pytest.mark.parametrize("operation", ["import", "export"])
-def test_menu_actions_use_existing_handlers(menu, builder, operation):
+def test_menu_actions_use_existing_handlers(menu, builder, operation, tmp_path):
+    menu.host.configuration_master_folder = str(tmp_path)
+    (tmp_path / "backup.json").write_text(json.dumps(dict(
+        format="win11-exe-builder-saved-setups", version=2, builder=builder,
+        saved_setups=[{"name": "Example"}],
+    )))
     menu.host.saved_build_setups = [{}]
     menu.host.installer_panel.preset_dropdown.count = lambda: 2
     menu.refresh_actions()
@@ -139,6 +154,7 @@ def test_fresh_application_shared_header_and_feedback(monkeypatch, tmp_path, imp
                 picker.path = str(path)
                 return 1
             monkeypatch.setattr(ConfigurationImportPicker, "exec", select)
+            button.refresh_actions()
             button.actions_by_builder[builder, "import"].trigger()
 
     try:

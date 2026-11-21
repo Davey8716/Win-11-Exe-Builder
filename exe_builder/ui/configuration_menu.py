@@ -70,19 +70,30 @@ class ConfigurationMenu(QPushButton):
         folder = self.folder_controller.folder or "Not configured"
         self.setToolTip(f"Import or export saved configurations.\nMaster folder: {folder}")
         panel = getattr(self.host, "installer_panel", None)
+        backups = self.folder_controller.import_backups() if not busy else {}
         for (builder, operation), action in self.actions_by_builder.items():
             available = bool(panel) if builder == "installer" else True
             if operation == "export":
                 available = (panel.preset_dropdown.count() > 1 if builder == "installer" and panel
                              else bool(self.host.saved_build_setups) if builder == "python" else False)
+            else:
+                available = available and bool(backups.get(builder))
             action.setEnabled(available and not busy)
+        python_import = getattr(self.host, "import_python_build_setups_btn", None)
+        if python_import is not None:
+            python_import.setEnabled(self.actions_by_builder["python", "import"].isEnabled()
+                                     and not self.host.environment_sync_controller.is_running)
+        installer_import = getattr(panel.finish_page, "import_setups_button", None) if panel else None
+        if installer_import is not None:
+            installer_import.setEnabled(self.actions_by_builder["installer", "import"].isEnabled())
 
     def show_result(self, message):
         QMessageBox.information(self.host, "Configuration backup", message)
 
     def run_operation(self, builder, operation, path=None):
         self.refresh_actions()
-        if not self.actions_by_builder[builder, operation].isEnabled():
+        if not self.actions_by_builder[builder, operation].isEnabled() and (
+                path is None or operation != "import" or self.busy()):
             return
         self.host._shared_configuration_feedback = True
         try:

@@ -104,7 +104,7 @@ class FinishSetupPage(QWidget):
         saved_layout.setContentsMargins(0, 0, 0, 0)
         saved_layout.setSpacing(16)
         self.saved_setups_label = QLabel("Saved configurations")
-        from exe_builder.ui.styles import button_base
+        from exe_builder.ui.styles import Colors, button_base, qcolor_name
         self.saved_setups_label.setFont(QFont("Rubik", 12, QFont.Bold))
         self.saved_setups_label.setAlignment(Qt.AlignCenter)
         saved_layout.addWidget(self.saved_setups_label)
@@ -139,6 +139,8 @@ class FinishSetupPage(QWidget):
             button.setStyleSheet(button_base() + "QPushButton { padding: 0px 9px; }")
             backup_controls.addWidget(button)
         backup_controls.addStretch()
+        self.import_setups_button.setStyleSheet(self.import_setups_button.styleSheet() +
+            f"QPushButton:disabled {{ color: {qcolor_name(Colors.BUILD_DISABLED_TEXT)}; }}")
         backup_layout.addLayout(backup_controls)
         layout.addWidget(self.backup_section)
         self.export_setups_button.setToolTip("Back up all saved installer configurations to JSON. Source files and passwords are excluded.")

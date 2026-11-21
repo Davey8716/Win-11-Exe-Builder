@@ -677,7 +677,9 @@ class InstallerPanel(QWidget):
             bool(self.preset_dropdown.currentData()) and not busy)
         self.delete_all_setups_action.setEnabled(self.preset_dropdown.count() > 1 and not busy)
         self.finish_page.export_setups_button.setEnabled(self.preset_dropdown.count() > 1 and not busy)
-        self.finish_page.import_setups_button.setEnabled(not busy)
+        folder_controller = self.host.configuration_menu_btn.folder_controller
+        self.finish_page.import_setups_button.setEnabled(
+            not busy and bool(folder_controller.import_backups().get("installer")))
 
     def confirm_delete_setup(self, name, all_setups=False):
         dialog = QMessageBox(self)
