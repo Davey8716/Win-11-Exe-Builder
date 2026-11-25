@@ -34,6 +34,33 @@ else:
 
 
 BUNDLE = Path(__file__).resolve().parent / "bundle"
+INSTANCE_MUTEX = None
+
+
+def acquire_single_instance(app_id):
+    """Return a mutex handle, or None if this product's setup is already open."""
+    identity = hashlib.sha256(str(app_id).encode("utf-8")).hexdigest()
+    name = "Local\\EXESetup-" + identity
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel.CreateMutexW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    handle = kernel.CreateMutexW(None, False, name)
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+        kernel.CloseHandle(handle)
+        return None
+    return handle
+
+
+def release_single_instance(handle):
+    if handle:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel.CloseHandle.restype = wintypes.BOOL
+        kernel.CloseHandle(handle)
 
 
 class InstallationCancelled(Exception):
@@ -663,18 +690,28 @@ class InstallerWizard(QWizard):
 
 
 def main():
-    app = QApplication(sys.argv)
-    configure_installer_theme(app)
+    global INSTANCE_MUTEX
     try:
         manifest = json.loads((BUNDLE / "manifest.json").read_text(encoding="utf-8"))
+        INSTANCE_MUTEX = acquire_single_instance(manifest["app_id"])
+        if INSTANCE_MUTEX is None:
+            return 0
+        app = QApplication(sys.argv)
+        configure_installer_theme(app)
         wizard = InstallerWizard(manifest)
         wizard.show()
         wizard.raise_()
         wizard.activateWindow()
         return app.exec()
     except Exception as error:
+        app = QApplication.instance() or QApplication(sys.argv)
+        configure_installer_theme(app)
         QMessageBox.critical(None, "Setup could not start", str(error))
         return 1
+    finally:
+        if INSTANCE_MUTEX:
+            release_single_instance(INSTANCE_MUTEX)
+            INSTANCE_MUTEX = None
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ import time
 import unittest
 import uuid
 import zipfile
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QStandardPaths
@@ -42,6 +42,49 @@ class SetupTests(unittest.TestCase):
         self.exe = self.root / "App.exe"
         self.exe.write_bytes(b"MZfixture")
         self.config = SetupConfig("Fixture", "1.0", str(self.exe), folder="Fixture")
+
+    def test_setup_mutex_is_per_product_and_duplicate_handle_is_closed(self):
+        kernel = MagicMock()
+        kernel.CreateMutexW.side_effect = [101, 202, 303]
+        with patch.object(runtime.ctypes, "WinDLL", return_value=kernel), \
+                patch.object(runtime.ctypes, "get_last_error", side_effect=[0, 183, 0]):
+            first = runtime.acquire_single_instance("product-one")
+            duplicate = runtime.acquire_single_instance("product-one")
+            other_product = runtime.acquire_single_instance("product-two")
+
+        self.assertEqual(first, 101)
+        self.assertIsNone(duplicate)
+        self.assertEqual(other_product, 303)
+        first_name = kernel.CreateMutexW.call_args_list[0].args[2]
+        duplicate_name = kernel.CreateMutexW.call_args_list[1].args[2]
+        other_name = kernel.CreateMutexW.call_args_list[2].args[2]
+        self.assertEqual(first_name, duplicate_name)
+        self.assertNotEqual(first_name, other_name)
+        kernel.CloseHandle.assert_called_once_with(202)
+
+    def test_duplicate_setup_exits_before_creating_qt_application(self):
+        with patch.object(Path, "read_text", return_value='{"app_id":"fixture"}'), \
+                patch.object(runtime, "acquire_single_instance", return_value=None), \
+                patch.object(runtime, "QApplication") as application, \
+                patch.object(runtime, "InstallerWizard") as wizard:
+            self.assertEqual(runtime.main(), 0)
+        application.assert_not_called()
+        wizard.assert_not_called()
+
+    def test_setup_mutex_is_released_after_event_loop(self):
+        handle = 999
+        fake_app = MagicMock()
+        fake_app.exec.return_value = 0
+        with patch.object(Path, "read_text", return_value='{"app_id":"fixture"}'), \
+                patch.object(runtime, "acquire_single_instance", return_value=handle), \
+                patch.object(runtime, "release_single_instance") as release, \
+                patch.object(runtime, "QApplication", return_value=fake_app), \
+                patch.object(runtime, "configure_installer_theme"), \
+                patch.object(runtime, "InstallerWizard") as wizard:
+            self.assertEqual(runtime.main(), 0)
+        wizard.assert_called_once_with({"app_id": "fixture"})
+        release.assert_called_once_with(handle)
+        self.assertIsNone(runtime.INSTANCE_MUTEX)
 
     def test_worker_result_file_exists_before_launch_and_is_reset_on_retry(self):
         script = self.root / "worker.ps1"
