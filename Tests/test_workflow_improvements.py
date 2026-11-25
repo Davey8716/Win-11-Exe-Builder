@@ -31,7 +31,7 @@ def window(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("mode", ["installer", "combined"])
 @pytest.mark.parametrize("preference", [False, True])
-def test_installer_pages_disable_exe_shortcut_options_and_remember_preferences(
+def test_installer_pages_offer_desktop_shortcut_only_for_installer_and_remember_preferences(
         window, monkeypatch, tmp_path, mode, preference):
     from types import SimpleNamespace
     from PySide6.QtWidgets import QDialog
@@ -43,26 +43,30 @@ def test_installer_pages_disable_exe_shortcut_options_and_remember_preferences(
     window.set_build_mode(mode)
     options = (window.create_desktop_shortcut_after_build, window.pin_built_exe_after_build)
 
-    def assert_disabled():
-        for option in options:
-            assert not option.isChecked()
-            assert not option.isEnabled()
-            assert option.styleSheet() == build_disabled_checkbox_without_checkmark()
+    def assert_options():
+        desktop_available = mode == "installer" and not window.building
+        assert window.create_desktop_shortcut_after_build.isEnabled() is desktop_available
+        assert window.create_desktop_shortcut_after_build.isChecked() is (preference and desktop_available)
+        assert window.pin_built_exe_after_build.isEnabled() is False
+        assert not window.pin_built_exe_after_build.isChecked()
+        assert window.pin_built_exe_after_build.styleSheet() == build_disabled_checkbox_without_checkmark()
+        if mode == "combined":
+            assert window.create_desktop_shortcut_after_build.styleSheet() == build_disabled_checkbox_without_checkmark()
         assert window.create_desktop_shortcut_after_build_enabled == preference
         assert window.pin_built_exe_after_build_enabled == preference
 
-    assert_disabled()
+    assert_options()
     monkeypatch.setattr(window, "build_cancellation",
                         SimpleNamespace(cancel_build=lambda: None), raising=False)
     for building in (True, False):
         window.building = building
         window.validation_controller.update_ui_state()
         window.dotnet_publish_controller.refresh_ui()
-        assert_disabled()
+        assert_options()
 
     def inspect_menu(dialog):
         assert dialog is window.build_options_dialog
-        assert_disabled()
+        assert_options()
         return 0
 
     monkeypatch.setattr(QDialog, "exec", inspect_menu)
@@ -71,7 +75,7 @@ def test_installer_pages_disable_exe_shortcut_options_and_remember_preferences(
     reopened = type(window)()
     try:
         assert reopened.build_mode == mode
-        assert not reopened.create_desktop_shortcut_after_build.isChecked()
+        assert reopened.create_desktop_shortcut_after_build.isChecked() is (preference and mode == "installer")
         assert not reopened.pin_built_exe_after_build.isChecked()
         assert reopened.create_desktop_shortcut_after_build_enabled == preference
         assert reopened.pin_built_exe_after_build_enabled == preference
@@ -81,8 +85,27 @@ def test_installer_pages_disable_exe_shortcut_options_and_remember_preferences(
     for exe_mode in ("python", "dotnet"):
         window.set_build_mode(exe_mode)
         assert all(option.isChecked() == preference for option in options)
-        assert window.create_desktop_shortcut_after_build.isEnabled()
+        assert window.create_desktop_shortcut_after_build.isEnabled() is (exe_mode == "python" or exe_mode == "dotnet")
         assert window.pin_built_exe_after_build.isEnabled()
+
+
+def test_installer_success_uses_shared_post_build_flow(window, monkeypatch):
+    window.set_build_mode("installer")
+    finish = window.installer_panel.finish_page
+    finish.busy_changed.disconnect(window.installer_panel.on_build_busy)
+    finish.outcome = "success"
+    finish._cancelling = False
+    events = []
+    monkeypatch.setattr(finish, "update_actions", lambda: None)
+    monkeypatch.setattr(window, "_apply_build_mode_button_state", lambda mode: None)
+    monkeypatch.setattr(window.build_controller, "_run_success_post_build_action",
+                        lambda: events.append("shared post-build flow"))
+    monkeypatch.setattr(window, "close_app", lambda: events.append("close"))
+    monkeypatch.setattr(window, "showMinimized", lambda: events.append("minimize"))
+
+    finish.on_stopped()
+
+    assert events == ["shared post-build flow"]
 
 
 @pytest.mark.parametrize("mode", ["python", "dotnet"])

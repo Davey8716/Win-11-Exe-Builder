@@ -1260,6 +1260,9 @@ class BuildController(QObject):
 
     def _successful_executable(self):
         app = self.app
+        if getattr(app, "build_mode", "python") == "installer":
+            output = getattr(getattr(getattr(app, "installer_panel", None), "finish_page", None), "output", "")
+            return output if output and os.path.isfile(output) else ""
         if getattr(app, "build_mode", "python") == "python":
             output = self.latest_python_output_path()
             candidate = os.path.join(output, f"{os.path.basename(output)}.exe") if output else ""
@@ -1279,12 +1282,13 @@ class BuildController(QObject):
             return False
         # Python records output, build and spec cleanup paths here, even for
         # a single build. Only C# uses this list as completed output folders.
-        if (getattr(app, "build_mode", "python") != "python"
+        if (getattr(app, "build_mode", "python") not in {"python", "installer"}
                 and len(getattr(app, "current_build_paths", []) or []) > 1):
             return False
         validator = getattr(app, "validation_controller", None)
         available = getattr(validator, "_run_built_app_is_available", None)
-        if available is not None and not available():
+        if (getattr(app, "build_mode", "python") != "installer"
+                and available is not None and not available()):
             return False
         executable = self._successful_executable()
         if not executable:

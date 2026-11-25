@@ -1467,8 +1467,10 @@ class EXEBuilderApp(QWidget):
     def _sync_build_option_availability(self):
         """Refresh shared build options for the selected mode and build state."""
         installer_mode = self.build_mode in {"installer", "combined"}
-        available = (not installer_mode and not self.building
-                     and self.validation_controller._run_built_app_is_available())
+        installer_build = self.build_mode == "installer"
+        available = (not self.building
+                     and (installer_mode
+                          or self.validation_controller._run_built_app_is_available()))
         output_input = (self.dotnet_output_input if self.build_mode == "dotnet"
                         else self.output_path_input)
         output = output_input.text().strip()
@@ -1477,19 +1479,23 @@ class EXEBuilderApp(QWidget):
                                  == os.path.normcase(os.path.normpath(desktop)))
         for checkbox, preference, enabled in (
             (self.create_desktop_shortcut_after_build,
-             self.create_desktop_shortcut_after_build_enabled, available),
+             self.create_desktop_shortcut_after_build_enabled,
+             available and (installer_build or not installer_mode)
+             and (installer_build or self.validation_controller._run_built_app_is_available())),
             (self.pin_built_exe_after_build,
              self.pin_built_exe_after_build_enabled,
-             available and (self.build_mode == "dotnet" or not output_is_desktop)),
+             available and not installer_mode
+             and (self.build_mode == "dotnet" or not output_is_desktop)),
         ):
             blocked = checkbox.blockSignals(True)
             try:
-                checkbox.setChecked(bool(preference) and not installer_mode)
+                shortcut_allowed = checkbox is self.create_desktop_shortcut_after_build and installer_build
+                checkbox.setChecked(bool(preference) and (shortcut_allowed or not installer_mode))
             finally:
                 checkbox.blockSignals(blocked)
             checkbox.setEnabled(enabled)
             checkbox.setStyleSheet(
-                build_disabled_checkbox_without_checkmark() if installer_mode
+                build_disabled_checkbox_without_checkmark() if installer_mode and checkbox is self.pin_built_exe_after_build
                 else build_disabled_checkbox() if not enabled else "")
         for checkbox in (self.minimize_after_build, self.close_after_build):
             checkbox.setEnabled(not self.building)

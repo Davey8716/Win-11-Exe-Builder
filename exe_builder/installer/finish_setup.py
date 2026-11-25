@@ -508,10 +508,9 @@ class FinishSetupPage(QWidget):
                 and getattr(combined, "active", False) is not True
                 and not getattr(host, "_installer_close_pending", False)
                 and not getattr(host, "_is_closing", False)):
-            if getattr(host, "close_after_build_enabled", False) is True:
-                host.close_app()
-            elif getattr(host, "minimize_after_build_enabled", False) is True:
-                host.showMinimized()
+            # Reuse the Python/.NET post-build sequence so shortcut creation
+            # completes before the configured close or minimize action.
+            host.build_controller._run_success_post_build_action()
 
     def cancel_build(self):
         if self.busy:

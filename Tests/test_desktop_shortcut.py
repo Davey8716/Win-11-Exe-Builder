@@ -91,6 +91,19 @@ def test_dated_dotnet_output_uses_published_executable(tmp_path):
     assert controller._successful_executable() == str(executable)
 
 
+def test_installer_success_uses_generated_installer_executable(tmp_path):
+    executable = tmp_path / "Example Setup.exe"
+    executable.touch()
+    controller = BuildController.__new__(BuildController)
+    controller.app = SimpleNamespace(
+        build_mode="installer",
+        installer_panel=SimpleNamespace(
+            finish_page=SimpleNamespace(output=str(executable))),
+    )
+
+    assert controller._successful_executable() == str(executable)
+
+
 def test_shortcut_menu_script_targets_classic_named_action(tmp_path, monkeypatch):
     import io
     from exe_builder.build import taskbar_pin
