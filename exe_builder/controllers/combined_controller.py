@@ -83,8 +83,13 @@ def validate_combined(config, password, artifact, check):
             for parent in {str(Path(p).parent) for p in (*config.application_outputs, *config.installer_outputs)}:
                 check()
                 probe_parent = Path(parent)
-                if not probe_parent.exists():
+                # Combined installer folders are deliberately created only
+                # after the EXE succeeds. Probe the nearest existing ancestor
+                # when the planned output path has multiple missing levels.
+                while not probe_parent.exists() and probe_parent != probe_parent.parent:
                     probe_parent = probe_parent.parent
+                if not probe_parent.is_dir():
+                    raise ValueError(f"Output folder parent is not a directory: {probe_parent}")
                 with tempfile.TemporaryFile(dir=probe_parent):
                     pass
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
@@ -458,7 +463,8 @@ class CombinedController(QWidget):
         if self.phase == "idle":
             self.status.setText("Ready to build the EXE, then its installer." if ready else
                                 "Checking build settings…" if self.pending_check else
-                                error or self.failure or "Configure the EXE and installer to begin.")
+                                error or ("Review the Installer card for its configuration error."
+                                          if self.failure else "Configure the EXE and installer to begin."))
         self.start.setEnabled(ready and not busy)
         self.start.setStyleSheet(
             filled_button(Colors.SUCCESS) if self.start.isEnabled() else build_disabled_button())

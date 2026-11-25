@@ -120,6 +120,7 @@ def configure(window, tmp_path, monkeypatch, mode="python", batch=False, fail_ap
         destinations = {destination for _, destination in worker.config.collect_files()}
         assert "_internal/dependency.dll" in destinations
         events.append(("installer", worker.config))
+        worker.config.output.parent.mkdir(parents=True, exist_ok=True)
         worker.config.output.write_bytes(b"MZsetup")
         return worker.config.output
 
@@ -199,6 +200,35 @@ def test_combined_readiness_does_not_create_installer_folder(window, tmp_path, m
     combined, _ = configure(window, tmp_path, monkeypatch, mode)
     plans = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())
     assert all(not config.output.parent.exists() for _, _, config in plans)
+
+
+def test_combined_readiness_probes_existing_ancestor_for_nested_installer_output(
+        window, tmp_path, monkeypatch):
+    from exe_builder.controllers import combined_controller
+
+    combined, _ = configure(window, tmp_path, monkeypatch)
+    plans = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())
+    planned_parent = plans[0][2].output.parent
+    assert not planned_parent.exists()
+    assert not planned_parent.parent.exists()
+
+    # Readiness must probe the existing application output root without
+    # creating the planned installer folder or its setup-name subfolder.
+    combined.refresh()
+    wait_for(lambda: not combined.pending_check)
+    assert combined.checked == combined.context, combined.failure
+    assert not planned_parent.exists()
+    assert not planned_parent.parent.exists()
+
+
+def test_combined_installer_readiness_error_is_shown_once(window, tmp_path, monkeypatch):
+    combined, _ = configure(window, tmp_path, monkeypatch)
+    message = "No such file or directory: missing installer temp path"
+    combined.failure = message
+    combined.checked = None
+    combined.refresh()
+    assert combined.installer_status.text() == message
+    assert message not in combined.status.text()
 
 
 @pytest.mark.parametrize("mode", ["python", "dotnet"])
