@@ -11,7 +11,7 @@ def _same_path(left, right):
     return bool(left) and os.path.normcase(os.path.abspath(left)) == os.path.normcase(os.path.abspath(right))
 
 
-def create_desktop_shortcut(executable, on_stage=None):
+def create_desktop_shortcut(executable, on_stage=None, *, start_folder=None):
     import pythoncom
     import win32com.client
 
@@ -25,7 +25,9 @@ def create_desktop_shortcut(executable, on_stage=None):
         if destination.exists() and not _same_path(shell.CreateShortcut(str(destination)).TargetPath, executable):
             raise FileExistsError(f"A different shortcut already exists: {destination}")
         before = {os.path.normcase(str(path)) for path in folder.glob("*.lnk")}
-        success, diagnostic = pin_executable(executable, on_stage=on_stage, menu_action="Create shortcut")
+        options = {"start_folder": start_folder} if start_folder else {}
+        success, diagnostic = pin_executable(
+            executable, on_stage=on_stage, menu_action="Create shortcut", **options)
         if not success:
             raise OSError(diagnostic)
         deadline = time.monotonic() + 5

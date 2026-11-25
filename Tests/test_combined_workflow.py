@@ -181,7 +181,8 @@ def test_build_both_compiles_application_then_every_installer(window, tmp_path, 
     for kind, config in events:
         if kind == "installer":
             application_folder = Path(config.executable).parent
-            assert config.output.parent == application_folder.with_name(application_folder.name + " Installer")
+            assert config.output.parent.parent == application_folder.with_name(application_folder.name + " Installer")
+            assert config.output.parent.name == config.filename
     assert window.installer_panel.compiler_page.output_folder_input.text() == str(tmp_path)
     assert window.build_mode == "combined"
     assert window._is_closing == close_after
@@ -204,6 +205,7 @@ def test_combined_readiness_does_not_create_installer_folder(window, tmp_path, m
 def test_combined_rejects_file_at_installer_folder(window, tmp_path, monkeypatch, mode):
     combined, _ = configure(window, tmp_path, monkeypatch, mode)
     folder = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())[0][2].output.parent
+    folder.parent.mkdir(parents=True)
     folder.write_bytes(b"keep this file")
     combined.context = None
     combined.refresh()
@@ -216,7 +218,7 @@ def test_combined_reuses_installer_folder_and_opens_it(window, tmp_path, monkeyp
     from exe_builder.controllers import combined_controller
     combined, _ = configure(window, tmp_path, monkeypatch)
     output = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())[0][2].output
-    output.parent.mkdir()
+    output.parent.mkdir(parents=True)
     unrelated = output.parent / "notes.txt"
     unrelated.write_text("keep")
     output.write_bytes(b"old setup")
@@ -436,7 +438,7 @@ def test_application_failure_never_starts_installer(window, tmp_path, monkeypatc
 def test_upfront_overwrite_cancellation_does_not_compile(window, tmp_path, monkeypatch):
     combined, events = configure(window, tmp_path, monkeypatch)
     target = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())[0][2].output
-    target.parent.mkdir()
+    target.parent.mkdir(parents=True)
     target.write_bytes(b"previous installer")
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.No)
     combined.start_or_cancel()
@@ -537,7 +539,7 @@ def test_cancel_during_installer_keeps_previous_setup(window, tmp_path, monkeypa
     monkeypatch.setattr(window, "close_app", lambda: closes.append(True))
     monkeypatch.setattr(window, "showMinimized", lambda: pytest.fail("Cancelled installer minimized"))
     target = combined.plan_outputs(combined.context, __import__("datetime").datetime.now())[0][2].output
-    target.parent.mkdir()
+    target.parent.mkdir(parents=True)
     target.write_bytes(b"previous installer")
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.Yes)
 

@@ -249,7 +249,7 @@ class FinishSetupPage(QWidget):
         from PySide6.QtCore import QStandardPaths
         output_folder = Path(config.output_folder or QStandardPaths.writableLocation(
             QStandardPaths.StandardLocation.DesktopLocation))
-        output = output_folder / (config.filename + ".exe")
+        output = config.output
 
         def value(text):
             return escape(str(text or "Not specified"))
@@ -351,11 +351,12 @@ class FinishSetupPage(QWidget):
 
     def update_actions(self, build_error=None):
         valid = self.output is not None and self.artifact_exists
-        self.run_button.setEnabled(valid and not self.busy)
-        self.folder_button.setEnabled(valid and not self.busy)
+        busy = self.busy or self.window.host.building
+        self.run_button.setEnabled(valid and not busy)
+        self.folder_button.setEnabled(valid and not busy)
         if build_error is None:
             build_error = self.window.build_error()
-        ready = not self.busy and not build_error
+        ready = not busy and not build_error
         self.build_button.setEnabled(self.busy or ready)
         from exe_builder.ui.styles import Colors, filled_button, build_disabled_button
         run_style = filled_button(Colors.SUCCESS) if self.run_button.isEnabled() else build_disabled_button()

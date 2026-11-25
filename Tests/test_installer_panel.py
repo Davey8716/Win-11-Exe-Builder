@@ -747,7 +747,7 @@ def test_setup_filename_sync_presets_and_output_path(panel, tmp_path):
     exe = populate(panel, tmp_path)
     panel.compiler_page.sync_exe_name.setChecked(True)
     config = SetupConfig.from_window(panel)
-    assert config.output == tmp_path / "App_Setup.exe"
+    assert config.output == tmp_path / "App_Setup" / "App_Setup.exe"
     assert config.executable == str(exe)
     settings = capture_settings(panel)
     preset = panel.preset_store.save("Synced setup", settings)
@@ -802,7 +802,7 @@ def test_manual_setup_filename_capture_and_build(panel, tmp_path):
     panel.refresh = Mock()
     panel.finish_page.build()
     assert compiler.filename_input.text() == "BuildName_setup"
-    assert SetupConfig.from_window(panel).output == tmp_path / "BuildName_setup.exe"
+    assert SetupConfig.from_window(panel).output == tmp_path / "BuildName_setup" / "BuildName_setup.exe"
 
 
 def test_python_selection_invalidates_readiness_and_updates_summary(panel, tmp_path):
@@ -1755,7 +1755,9 @@ def test_edit_cancels_pending_build_preflight(panel, tmp_path, monkeypatch):
 def test_mode_change_during_overwrite_confirmation_does_not_start_build(panel, tmp_path, monkeypatch):
     from exe_builder.installer import finish_setup
     populate(panel, tmp_path)
-    (tmp_path / "mysetup_setup.exe").write_bytes(b"previous setup")
+    existing_setup = tmp_path / "mysetup_setup" / "mysetup_setup.exe"
+    existing_setup.parent.mkdir()
+    existing_setup.write_bytes(b"previous setup")
     factory = Mock()
     monkeypatch.setattr(finish_setup, "BuildThread", factory)
 
@@ -1767,7 +1769,7 @@ def test_mode_change_during_overwrite_confirmation_does_not_start_build(panel, t
     panel.finish_page.build()
     wait_validation(panel)
     factory.assert_not_called()
-    assert (tmp_path / "mysetup_setup.exe").read_bytes() == b"previous setup"
+    assert existing_setup.read_bytes() == b"previous setup"
 
 
 def test_destroyed_owner_cancels_worker_without_touching_qt(panel, monkeypatch):
@@ -2483,7 +2485,8 @@ def test_installer_summary_path_targets_and_explorer_connection(panel, tmp_path,
                        "Licence agreement file": extra, "Information before installation": extra,
                        "Information after installation": extra, "Installer icon": extra,
                        "Custom location": tmp_path, "Output folder": tmp_path,
-                       "Installer filename": tmp_path / "Setup.exe", "Installer EXE": tmp_path / "Setup.exe",
+                       "Installer filename": tmp_path / "Setup" / "Setup.exe",
+                       "Installer EXE": tmp_path / "Setup" / "Setup.exe",
                        "Application folder": tmp_path / "Installed app",
                        "Start Menu folder": tmp_path / "Common/Microsoft/Windows/Start Menu/Programs/My Menu"}.items():
         assert isinstance(targets[name], ClickablePathLabel)

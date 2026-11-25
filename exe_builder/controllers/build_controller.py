@@ -1276,6 +1276,20 @@ class BuildController(QObject):
                     return candidate
         return ""
 
+    def _refresh_post_build_shortcut_ui(self):
+        app = self.app
+        mode = getattr(app, "build_mode", "python")
+        if mode == "installer":
+            app._apply_build_mode_button_state(mode)
+            app.installer_panel._render_validation()
+            app._sync_build_option_availability()
+        elif mode == "dotnet":
+            app.validation_controller.update_ui_state()
+            app.dotnet_publish_controller.refresh_ui()
+        else:
+            app.validation_controller.update_build_button()
+            app.validation_controller.update_ui_state()
+
     def _create_desktop_shortcut_on_success(self):
         app = self.app
         if not getattr(app, "create_desktop_shortcut_after_build_enabled", False):
@@ -1295,16 +1309,18 @@ class BuildController(QObject):
             QMessageBox.warning(app, "Desktop shortcut", "Build succeeded, but the built executable could not be found for the desktop shortcut.")
             return False
         app.building = True
-        app.validation_controller.update_build_button()
-        app.validation_controller.update_ui_state()
+        self._refresh_post_build_shortcut_ui()
         self._pin_lowered_window = self._lower_builder_for_pin()
+        start_folder = (os.path.dirname(os.path.dirname(executable))
+                        if getattr(app, "build_mode", "python") == "installer" else None)
 
         def run():
             error = ""
             try:
                 from ..build.desktop_shortcut import create_desktop_shortcut
                 self._log_pin_stage("Desktop shortcut creation started.")
-                create_desktop_shortcut(executable, on_stage=self._log_pin_stage)
+                options = {"start_folder": start_folder} if start_folder else {}
+                create_desktop_shortcut(executable, on_stage=self._log_pin_stage, **options)
                 self._log_pin_stage("Desktop shortcut created.")
             except Exception as exc:
                 error = str(exc)
@@ -1323,8 +1339,7 @@ class BuildController(QObject):
         if getattr(app, "_is_closing", False):
             return
         app.building = False
-        app.validation_controller.update_build_button()
-        app.validation_controller.update_ui_state()
+        self._refresh_post_build_shortcut_ui()
         if error:
             QMessageBox.warning(app, "Desktop shortcut", f"Build succeeded, but the desktop shortcut could not be created: {error}")
         self._finish_success_post_build_action()

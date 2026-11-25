@@ -177,6 +177,10 @@ class SetupTests(unittest.TestCase):
         self.config.files = []
         self.config.output_folder = str(self.root)
         self.config.filename = "App"
+        self.config.output.parent.mkdir(parents=True, exist_ok=True)
+        self.exe = self.config.output
+        self.exe.write_bytes(b"MZfixture")
+        self.config.executable = str(self.exe)
         with self.assertRaisesRegex(ValueError, "replace"):
             self.config.validate()
 
@@ -264,6 +268,7 @@ class SetupTests(unittest.TestCase):
 
     def test_failure_or_cancellation_preserves_existing_setup(self):
         self.config.output_folder = str(self.root)
+        self.config.output.parent.mkdir(parents=True, exist_ok=True)
         self.config.output.write_bytes(b"MZprevious setup")
         for error in (BuildCancelled(), RuntimeError("compiler failure")):
             worker = BuildThread(self.config)

@@ -19,12 +19,28 @@ def test_missing_csharp_source_reports_error_without_starting_helper(tmp_path, m
     assert "C# source is unavailable: source missing" in message
 
 
+def test_nested_installer_navigation_opens_folder_and_waits_for_target():
+    script = taskbar_pin._SCRIPT
+    navigation = script.split("if (![string]::Equals([IO.Path]::GetFullPath($startFolder)", 1)[1].split(
+        "$item = $window.Document.Folder.ParseName", 1)[0]
+
+    assert "$window.Document.Folder.ParseName($folderName)" in navigation
+    assert "$window.Document.SelectItem($folderItem, 29)" in navigation
+    assert "[PinWindow]::ClickTarget($hwnd, $x, $y)" in navigation
+    assert navigation.count("[PinWindow]::mouse_event(0x0002") == 2
+    assert "Explorer did not open the installer subfolder." in navigation
+    assert "Installer subfolder was not found in the selected output folder." in navigation
+    assert script.index("Explorer did not open the installer subfolder.") < script.index(
+        "$item = $window.Document.Folder.ParseName([IO.Path]::GetFileName($exe))")
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="PowerShell integration test")
 @pytest.mark.parametrize("already_open", [True, False])
 def test_helper_opens_required_folder_only_when_missing(already_open):
     opening = taskbar_pin._SCRIPT.split("$window = $null", 1)[1].split("if (!$window) { throw", 1)[0]
     harness = r'''
 $folder = 'C:\Test App'
+$startFolder = $folder
 $script:calls = 0
 $script:opened = 0
 $shell = New-Object PSObject
@@ -35,7 +51,7 @@ $shell | Add-Member ScriptMethod Windows {
     }
 }
 function Start-Process($FilePath, $ArgumentList) {
-    if ($ArgumentList -ne ('"' + $folder + '"')) { throw 'Incorrect Explorer folder argument' }
+    if ($ArgumentList -ne ('"' + $startFolder + '"')) { throw 'Incorrect Explorer folder argument' }
     $script:opened++
 }
 function Start-Sleep($Milliseconds) { }
@@ -187,6 +203,7 @@ Write-Output ([PinWindow]::IsTargetMenu(7,7,10,10,$true,$false))
 def test_pin_returns_readable_error_and_uses_timeout(tmp_path, monkeypatch):
     exe = tmp_path / "app.exe"
     exe.touch()
+    start_folder = tmp_path.parent
     captured = {}
     monkeypatch.setattr(taskbar_pin.sys, "platform", "win32")
 
@@ -199,10 +216,11 @@ def test_pin_returns_readable_error_and_uses_timeout(tmp_path, monkeypatch):
         return real_popen([sys.executable, "-u", "-c", "import sys; print('TASKBAR_PIN_ERROR: Expected highlighted menu item \\\'Pin to taskbar\\\' was not verified.'); sys.exit(1)"], **kwargs)
 
     monkeypatch.setattr(taskbar_pin.subprocess, "Popen", run)
-    success, diagnostic = taskbar_pin.pin_executable(str(exe))
+    success, diagnostic = taskbar_pin.pin_executable(str(exe), start_folder=str(start_folder))
     assert not success
     assert diagnostic == "Expected highlighted menu item 'Pin to taskbar' was not verified."
     assert base64.b64encode(str(exe).encode()).decode() in captured["script"]
+    assert base64.b64encode(str(start_folder).encode()).decode() in captured["script"]
     assert not captured["path"].exists()
 
 

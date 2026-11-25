@@ -553,7 +553,7 @@ class InstallerPanel(QWidget):
             self.finish_page.status.setText(result.build_error or "Review Application Files before building.")
 
     def _render_validation(self):
-        busy = self.finish_page.busy
+        busy = self.finish_page.busy or self.host.building
         self.update_delete_setup_action()
         build_error = self._build_error
         for i, (name, _) in enumerate(self.sections):

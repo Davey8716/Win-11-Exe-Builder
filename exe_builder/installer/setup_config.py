@@ -71,7 +71,7 @@ class SetupConfig:
         folder = Path(self.output_folder) if self.output_folder else Path(
             QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation)
         )
-        return folder.resolve() / (self.filename + ".exe")
+        return folder.resolve() / self.filename / (self.filename + ".exe")
 
     @property
     def uninstaller_filename(self):
@@ -107,6 +107,8 @@ class SetupConfig:
             raise ValueError("Select an existing .ico file.")
         if self.output_folder and not Path(self.output_folder).is_dir():
             raise ValueError("Select an existing output folder.")
+        if self.output.parent.exists() and not self.output.parent.is_dir():
+            raise ValueError("The installer output folder path is occupied by a file.")
         for path in self.documents.values():
             if path and (not Path(path).is_file() or Path(path).suffix.lower() not in (".txt", ".rtf")):
                 raise ValueError("Documentation must be an existing .txt or .rtf file.")

@@ -25,8 +25,10 @@ def test_shortcut_create_update_and_conflict(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "win32com", SimpleNamespace(client=client))
     monkeypatch.setitem(sys.modules, "win32com.client", client)
     calls = []
-    def invoke(path, on_stage=None, menu_action=None):
+    starts = []
+    def invoke(path, on_stage=None, menu_action=None, start_folder=None):
         calls.append(menu_action)
+        starts.append(start_folder)
         created = folder / "Example - Shortcut.lnk"
         created.touch()
         targets[str(created)] = str(executable)
@@ -36,10 +38,13 @@ def test_shortcut_create_update_and_conflict(tmp_path, monkeypatch):
     assert destination.exists()
     targets[str(destination)] = str(executable)
     create_desktop_shortcut(str(executable))
+    targets[str(destination)] = str(executable)
+    create_desktop_shortcut(str(executable), start_folder=str(tmp_path))
     targets[str(destination)] = str(tmp_path / "other.exe")
     with pytest.raises(FileExistsError):
         create_desktop_shortcut(str(executable))
-    assert calls == ["Create shortcut", "Create shortcut"]
+    assert calls == ["Create shortcut", "Create shortcut", "Create shortcut"]
+    assert starts == [None, None, str(tmp_path)]
 
 
 def test_unverified_new_shortcut_is_not_moved(tmp_path, monkeypatch):
@@ -166,6 +171,40 @@ def test_taskbar_completion_starts_shortcut_for_single_python_build(monkeypatch)
     jobs.pop()()
     assert events == ["shortcut", "run", "minimize"]
     assert not app.building
+
+
+def test_installer_shortcut_starts_explorer_in_output_parent(tmp_path, monkeypatch):
+    output_root = tmp_path / "output"
+    executable = output_root / "Setup" / "Setup.exe"
+    executable.parent.mkdir(parents=True)
+    executable.touch()
+    validator = SimpleNamespace(
+        update_build_button=lambda: pytest.fail("Installer shortcut touched the Python build button"),
+        update_ui_state=lambda: pytest.fail("Installer shortcut refreshed Python-only UI"))
+    app = SimpleNamespace(
+        build_mode="installer", create_desktop_shortcut_after_build_enabled=True,
+        current_build_paths=[], validation_controller=validator, building=False,
+        minimize_after_build_enabled=False, close_after_build_enabled=False,
+        run_built_app_after_build_enabled=False,
+        _apply_build_mode_button_state=lambda mode: None,
+        _sync_build_option_availability=lambda: None,
+        installer_panel=SimpleNamespace(_render_validation=lambda: None),
+    )
+    controller = BuildController(app)
+    captured = []
+    jobs = []
+    monkeypatch.setattr(controller, "_lower_builder_for_pin", lambda: None)
+    monkeypatch.setattr(controller, "_restore_builder_after_pin", lambda: None)
+    monkeypatch.setattr(controller, "_log_pin_stage", lambda message: None)
+    monkeypatch.setattr("exe_builder.controllers.build_controller.threading.Thread",
+                        lambda target, **kwargs: SimpleNamespace(start=lambda: jobs.append(target)))
+    monkeypatch.setattr("exe_builder.build.desktop_shortcut.create_desktop_shortcut",
+                        lambda path, **kwargs: captured.append((path, kwargs["start_folder"])))
+
+    assert controller._create_desktop_shortcut_on_success()
+    jobs.pop()()
+
+    assert captured == [(str(executable), str(output_root))]
 
 
 def test_multiple_outputs_do_not_start_shortcut(monkeypatch):

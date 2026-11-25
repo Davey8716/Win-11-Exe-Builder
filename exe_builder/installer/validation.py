@@ -23,6 +23,8 @@ def compiler_error(config, needs_password):
         return "Enter an installer password or remove the password requirement."
     if config.output_folder and not Path(config.output_folder).is_dir():
         return "Choose an existing output folder, or leave it empty for the default."
+    if config.output.parent.exists() and not config.output.parent.is_dir():
+        return "The installer output folder path is occupied by a file."
     if not windows_name(config.filename) or config.filename.lower().endswith(".exe"):
         return "Enter a valid Windows filename without a folder path or the .exe extension."
     if config.icon and (not Path(config.icon).is_file() or Path(config.icon).suffix.lower() != ".ico"):

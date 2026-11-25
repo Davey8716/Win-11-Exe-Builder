@@ -24,27 +24,26 @@ __CS_SOURCE__
 '@
 $exe = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__EXE__'))
 $folder = [IO.Path]::GetDirectoryName($exe)
+$startFolder = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__START_FOLDER__'))
+if ([string]::IsNullOrWhiteSpace($startFolder)) { $startFolder = $folder }
 $shell = New-Object -ComObject Shell.Application
 $window = $null
 $openedFolder = $false
 for ($i = 0; $i -lt 30 -and !$window; $i++) {
     foreach ($candidate in $shell.Windows()) {
         try {
-            if ([string]::Equals($candidate.Document.Folder.Self.Path, $folder, [StringComparison]::OrdinalIgnoreCase)) {
+            if ([string]::Equals($candidate.Document.Folder.Self.Path, $startFolder, [StringComparison]::OrdinalIgnoreCase)) {
                 $window = $candidate; break
             }
         } catch { }
     }
     if (!$window -and !$openedFolder) {
-        Start-Process explorer.exe -ArgumentList ('"' + $folder + '"')
+        Start-Process explorer.exe -ArgumentList ('"' + $startFolder + '"')
         $openedFolder = $true
     }
     if (!$window) { Start-Sleep -Milliseconds 150 }
 }
-if (!$window) { throw 'Explorer window for the app folder was not found.' }
-$item = $window.Document.Folder.ParseName([IO.Path]::GetFileName($exe))
-if (!$item -or ![string]::Equals($item.Path, $exe, [StringComparison]::OrdinalIgnoreCase)) { throw 'Built EXE was not found in Explorer.' }
-$window.Document.SelectItem($item, 29)
+if (!$window) { throw 'Explorer window for the starting folder was not found.' }
 $hwnd = [IntPtr]::new([long]$window.HWND)
 function Ensure-ExplorerForeground {
     for ($focusAttempt = 0; $focusAttempt -lt 20; $focusAttempt++) {
@@ -56,6 +55,61 @@ function Ensure-ExplorerForeground {
     }
     throw "Could not activate the target Explorer window; target=$hwnd, foreground=$([PinWindow]::GetForegroundWindow())."
 }
+Ensure-ExplorerForeground
+if (![string]::Equals([IO.Path]::GetFullPath($startFolder), [IO.Path]::GetFullPath($folder), [StringComparison]::OrdinalIgnoreCase)) {
+    $folderName = [IO.Path]::GetFileName($folder)
+    $folderItem = $window.Document.Folder.ParseName($folderName)
+    if (!$folderItem -or ![string]::Equals($folderItem.Path, $folder, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Installer subfolder was not found in the selected output folder.'
+    }
+    $window.Document.SelectItem($folderItem, 29)
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+    $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    $items = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    $matches = @()
+    foreach ($entry in $items) {
+        try {
+            if ([string]::Equals($entry.Current.Name, $folderName, [StringComparison]::OrdinalIgnoreCase)) {
+                $folderSelection = $null
+                if ($entry.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$folderSelection) -and $folderSelection.Current.IsSelected) { $matches += $entry }
+            }
+        } catch { }
+    }
+    if ($matches.Count -ne 1) { throw "Expected one visible installer subfolder '$folderName', found $($matches.Count)." }
+    $folderEntry = $matches[0]
+    $folderRect = $folderEntry.Current.BoundingRectangle
+    if ($folderRect.IsEmpty -or $folderRect.Width -le 0 -or $folderRect.Height -le 0) { throw 'Installer subfolder has no visible click target.' }
+    $folderEntry.SetFocus()
+    $x = [int]($folderRect.Left + $folderRect.Width / 2); $y = [int]($folderRect.Top + $folderRect.Height / 2)
+    if ([PinWindow]::GetForegroundWindow() -ne $hwnd) { throw 'The selected output folder is not in the foreground.' }
+    if (![PinWindow]::ClickTarget($hwnd, $x, $y)) { throw 'The installer subfolder is obscured by another window.' }
+    if (![PinWindow]::SetCursorPos($x, $y)) { throw 'Could not move pointer to the installer subfolder.' }
+    [PinWindow]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+    [PinWindow]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 120
+    [PinWindow]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+    [PinWindow]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+    Trace-Stage "Opened installer subfolder '$folderName' from the output folder."
+    $enteredFolder = $false
+    for ($attempt = 0; $attempt -lt 50 -and !$enteredFolder; $attempt++) {
+        foreach ($candidate in $shell.Windows()) {
+            try {
+                if ([string]::Equals($candidate.Document.Folder.Self.Path, $folder, [StringComparison]::OrdinalIgnoreCase)) {
+                    $window = $candidate
+                    $enteredFolder = $true
+                    break
+                }
+            } catch { }
+        }
+        if (!$enteredFolder) { Start-Sleep -Milliseconds 100 }
+    }
+    if (!$enteredFolder) { throw 'Explorer did not open the installer subfolder.' }
+    $hwnd = [IntPtr]::new([long]$window.HWND)
+    Ensure-ExplorerForeground
+}
+$item = $window.Document.Folder.ParseName([IO.Path]::GetFileName($exe))
+if (!$item -or ![string]::Equals($item.Path, $exe, [StringComparison]::OrdinalIgnoreCase)) { throw 'Built EXE was not found in Explorer.' }
+$window.Document.SelectItem($item, 29)
 Ensure-ExplorerForeground
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
 $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
@@ -156,18 +210,22 @@ PIN_TIMEOUT_SECONDS = 25
 PIN_IMPLEMENTATION_VERSION = "file-" + hashlib.sha256(_SCRIPT.encode("utf-8")).hexdigest()[:12]
 
 
-def pin_executable(executable, on_stage=None, *, menu_action="Pin to taskbar"):
+def pin_executable(executable, on_stage=None, *, menu_action="Pin to taskbar", start_folder=None):
     """Invoke Explorer menu commands and return the result."""
     if sys.platform != "win32" or not os.path.isfile(executable):
         return False, "Windows or the built executable is unavailable."
     if _CS_SOURCE_ERROR:
         return False, f"Taskbar pin C# source is unavailable: {_CS_SOURCE_ERROR}"
     encoded_path = base64.b64encode(os.path.abspath(executable).encode("utf-8")).decode("ascii")
+    encoded_start_folder = (base64.b64encode(os.path.abspath(start_folder).encode("utf-8")).decode("ascii")
+                            if start_folder else "")
     if menu_action not in ("Pin to taskbar", "Create shortcut"):
         return False, "Unsupported Explorer menu action."
     # Both actions use exactly the same menu flow; only the classic item differs.
     script_template = _SCRIPT.replace("Pin to taskbar", menu_action)
-    script = "try {\n" + script_template.replace("__EXE__", encoded_path) + "\n} catch { [Console]::Error.WriteLine('TASKBAR_PIN_ERROR: ' + $_.Exception.Message + ' | ' + $_.InvocationInfo.PositionMessage); exit 1 }"
+    script = ("try {\n" + script_template.replace("__EXE__", encoded_path)
+              .replace("__START_FOLDER__", encoded_start_folder)
+              + "\n} catch { [Console]::Error.WriteLine('TASKBAR_PIN_ERROR: ' + $_.Exception.Message + ' | ' + $_.InvocationInfo.PositionMessage); exit 1 }")
     process = None
     script_path = None
     try:

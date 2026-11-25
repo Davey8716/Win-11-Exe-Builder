@@ -55,9 +55,11 @@ class CompilerSettingsPage(QWidget):
         self.python_copy.clicked.connect(self.copy_install_command)
 
         self.output_folder_input = self.add_field(
-            layout, "Installer output folder", "Leave empty to save to your Desktop",
+            layout, "Installer output folder", "Leave empty to use Desktop",
             self.browse_output_folder, self.revert_output_folder,
         )
+        self.output_folder_input.setToolTip(
+            "The installer EXE is saved inside a subfolder named after its filename.")
         self.output_folder_input.editingFinished.connect(self.output_folder_committed.emit)
         self.output_save_status = QLabel()
         self.output_save_status.setWordWrap(True)
