@@ -44,12 +44,15 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         assert window.saved_build_setup_dropdown.height() == 28
         assert window.saved_build_setup_dropdown.model().item(0).isEnabled()
         assert window.saved_build_setup_dropdown.itemText(0) == "New configuration"
+        assert window.saved_build_setup_dropdown.view().isRowHidden(0)
+        assert window.saved_build_setup_dropdown.currentIndex() == -1
         assert window.saved_build_setup_dropdown.isEnabled()
         sidebar = window.python_sidebar_setup_dropdown
         assert sidebar.parentWidget() is window.python_section_stack.widget(0)
         assert window.python_section_nav.item(0).text() == "Setup"
         assert window.python_section_nav.item(1).text() == "Environment Sync"
         assert sidebar.model() is window.saved_build_setup_dropdown.model()
+        assert not sidebar.view().isRowHidden(0)
         assert sidebar.isEnabled()
         assert window.delete_build_setup_btn.parentWidget() is saved_setups_section
         assert window.saved_setups_label.parentWidget() is saved_setups_section
@@ -169,9 +172,9 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
             setattr(owner, busy_attribute, False)
         window._update_saved_build_setup_controls()
         # Programmatic selection must not reset the current draft.
-        window.saved_build_setup_dropdown.setCurrentIndex(0)
+        sidebar.setCurrentIndex(0)
         assert window.script_path_input.text() == str(script)
-        window.saved_build_setup_dropdown.activated.emit(0)
+        sidebar.activated.emit(0)
         assert window.python_section_nav.currentRow() == 0
         assert sidebar.currentIndex() == 0
         # The Setup page remains accessible when Build is locked after a reset.
@@ -200,7 +203,7 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
                    for i in range(2, 7))
         # Activation still works when New configuration is already selected.
         window.script_path_input.set_display_path(str(script))
-        window.saved_build_setup_dropdown.activated.emit(0)
+        sidebar.activated.emit(0)
         assert window.script_path_input.text() == ""
         script.unlink()
         sidebar.setCurrentIndex(1)
@@ -208,7 +211,8 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         assert "missing file" in window.status_label.toPlainText()
         assert window.script_path_input.text() == ""
         assert window.python_section_nav.currentRow() == 0
-        assert sidebar.currentIndex() == window.saved_build_setup_dropdown.currentIndex() == 0
+        assert sidebar.currentIndex() == 0
+        assert window.saved_build_setup_dropdown.currentIndex() == -1
         script.write_text("test", encoding="utf-8")
     finally:
         window._is_closing = True
@@ -509,7 +513,8 @@ def test_export_import_saved_setups_are_portable_and_mode_specific(monkeypatch, 
         window._import_saved_build_setups("python")
         assert window.saved_build_setups == [normalize_setup(python_setup, "python")]
         assert window.python_sidebar_setup_dropdown.count() == window.saved_build_setup_dropdown.count() == 2
-        assert window.python_sidebar_setup_dropdown.currentIndex() == window.saved_build_setup_dropdown.currentIndex()
+        assert window.python_sidebar_setup_dropdown.currentIndex() == 0
+        assert window.saved_build_setup_dropdown.currentIndex() == -1
         assert qcolor_name(Colors.SUCCESS) in window.status_label.styleSheet()
         assert scheduled_resets[-1][0] == 3000
         python_refreshes = []

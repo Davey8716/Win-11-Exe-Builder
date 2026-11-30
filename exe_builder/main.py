@@ -1733,6 +1733,7 @@ class EXEBuilderApp(QWidget):
 
         self.saved_build_setup_dropdown = QComboBox()
         self.saved_build_setup_dropdown.addItem("New configuration")
+        self.saved_build_setup_dropdown.setPlaceholderText("Saved configurations")
         self.saved_build_setup_dropdown.setAccessibleName("Saved build configurations")
         self.saved_build_setup_dropdown.setFixedSize(
             PYTHON_SAVED_SETUP_DROPDOWN_WIDTH, SAVED_SETUP_CONTROL_HEIGHT
@@ -1932,6 +1933,7 @@ class EXEBuilderApp(QWidget):
                     Qt.ToolTipRole,
                 )
             dropdown.setCurrentIndex(0)
+            dropdown.view().setRowHidden(0, True)
         finally:
             dropdown.blockSignals(previous)
         self._update_saved_build_setup_controls()
@@ -1983,8 +1985,11 @@ class EXEBuilderApp(QWidget):
         for control in (dropdown, getattr(self, "python_sidebar_setup_dropdown", None)):
             if control is not None:
                 previous = control.blockSignals(True)
-                control.setCurrentIndex(matching_index)
-                control.setToolTip(control.itemData(matching_index, Qt.ToolTipRole) or "New configuration")
+                selected_index = -1 if control is dropdown and matching_index == 0 else matching_index
+                control.setCurrentIndex(selected_index)
+                control.setToolTip(control.itemData(selected_index, Qt.ToolTipRole) or (
+                    "Saved configurations" if control is dropdown else "New configuration"
+                ))
                 control.blockSignals(previous)
 
     def _activate_sidebar_build_setup(self, index):
