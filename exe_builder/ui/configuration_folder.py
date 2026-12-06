@@ -1,5 +1,6 @@
 """Shared configuration backup location and compact themed dialogs."""
 
+import html
 import json
 import os
 import tempfile
@@ -104,9 +105,14 @@ class ConfigurationImportPicker(ConfigurationDialog):
     def __init__(self, controller, builder):
         super().__init__(controller.host, f"Import { {'python': 'Python', 'dotnet': 'C#', 'installer': 'Installer'}[builder]} configurations")
         self.path = None
-        location = QLabel(controller.folder)
+        location = QLabel(f'<a href="folder" style="color: #7dbbff;">{html.escape(controller.folder)}</a>')
+        location.setAccessibleName("Open configuration folder")
         location.setWordWrap(True)
-        location.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        location.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        location.setToolTip("Open the configuration folder in File Explorer")
+        location.linkActivated.connect(
+            lambda _: QDesktopServices.openUrl(QUrl.fromLocalFile(controller.folder))
+        )
         self.body.addWidget(location)
         self.files = QListWidget()
         self.files.setMinimumHeight(210)

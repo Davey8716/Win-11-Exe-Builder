@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtWidgets import QApplication, QDialog, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QWidget
 
 from exe_builder.controllers.state_controller import StateController
 from exe_builder.ui import configuration_folder as module
@@ -167,6 +167,23 @@ def test_empty_picker_explains_how_to_add_backups(controller, tmp_path):
     assert "No JSON backups" in picker.error.text()
     picker.accept()
     assert picker.path is None
+    picker.close()
+
+
+def test_import_picker_folder_link_opens_configuration_folder(controller, tmp_path, monkeypatch):
+    folder = tmp_path / "configs & backups"
+    folder.mkdir()
+    controller.set_folder(str(folder))
+    open_url = Mock(return_value=True)
+    monkeypatch.setattr(module.QDesktopServices, "openUrl", open_url)
+    picker = ConfigurationImportPicker(controller, "python")
+    location = next(label for label in picker.findChildren(QLabel)
+                    if label.accessibleName() == "Open configuration folder")
+
+    assert "&amp;" in location.text()
+    location.linkActivated.emit("folder")
+    assert Path(open_url.call_args.args[0].toLocalFile()) == folder
+    assert picker.result() == QDialog.Rejected
     picker.close()
 
 
