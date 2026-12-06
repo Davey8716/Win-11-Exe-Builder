@@ -124,11 +124,23 @@ class FilePickerController:
     # Select single script
     # ============================================================
 
+    def _resolve_projects_start_dir(self):
+        script = getattr(self.app, "script_path", "")
+        if not script:
+            recents = getattr(self.app, "state_data", {}).get("recent_scripts", [])
+            script = recents[0] if recents else ""
+        if script:
+            project_folder = os.path.dirname(os.path.abspath(script))
+            projects_folder = os.path.dirname(project_folder)
+            if os.path.isdir(project_folder) and os.path.isdir(projects_folder):
+                return os.path.normpath(projects_folder)
+        return self._desktop_path()
+
     def select_script(self):
         path, _ = QFileDialog.getOpenFileName(
             self.app,
             "Select Python Script",
-            "",
+            self._resolve_projects_start_dir(),
             "Python Files (*.py)"
         )
 
@@ -145,29 +157,10 @@ class FilePickerController:
     # ============================================================
 
     def select_script_folder(self):
-
-        start_dir = None
-
-        # 1️⃣ Existing project root
-        if getattr(self.app, "project_root", None):
-            root = os.path.normpath(self.app.project_root)
-            if os.path.isdir(root):
-                start_dir = root
-
-        # 2️⃣ Last selected script path
-        elif getattr(self.app, "script_path", ""):
-            script = os.path.normpath(self.app.script_path)
-            if os.path.isfile(script):
-                start_dir = os.path.dirname(script)
-
-        # 3️⃣ Fallback: Desktop
-        if not start_dir:
-            start_dir = os.path.join(os.path.expanduser("~"), "Desktop")
-
         folder = QFileDialog.getExistingDirectory(
             self.app,
             "Select Python Folder",
-            start_dir
+            self._resolve_projects_start_dir()
         )
 
         if not folder:
@@ -281,7 +274,7 @@ class FilePickerController:
         path, _ = QFileDialog.getOpenFileName(
             self.app,
             "Select Icon",
-            "",
+            self._resolve_projects_start_dir(),
             "ICON Files (*.ico)"
         )
 
@@ -328,7 +321,9 @@ class FilePickerController:
             raw_path = getattr(self.app, attr, "") or ""
             path = os.path.normpath(raw_path) if raw_path else ""
             if self._valid_non_desktop_output_dir(path):
-                return path
+                if os.path.basename(path).casefold() == "local exes":
+                    return path
+                return os.path.dirname(path)
 
         return self._desktop_path()
 

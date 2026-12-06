@@ -212,9 +212,58 @@ def test_select_icon_clears_user_cleared_flag(monkeypatch, tmp_path):
     assert app.icon_path_input.value == expected
 
 
+def test_script_and_icon_pickers_use_remembered_projects_folder(monkeypatch, tmp_path):
+    project = tmp_path / "projects" / "app"
+    project.mkdir(parents=True)
+    script = str(project / "main.py")
+    starts = []
+    monkeypatch.setattr(
+        file_pickers.QFileDialog, "getOpenFileName",
+        lambda parent, title, start_dir, file_filter: (starts.append(start_dir) or "", ""),
+    )
+
+    for current_script in (script, ""):
+        app = make_icon_picker_app(script_path=current_script, state_data={"recent_scripts": [script]})
+        controller = FilePickerController(app)
+        controller.select_script()
+        controller.select_icon()
+
+    assert starts == [os.path.normpath(str(project.parent))] * 4
+
+
+def test_script_and_icon_pickers_fall_back_when_projects_folder_is_unavailable(monkeypatch, tmp_path):
+    starts = []
+    monkeypatch.setattr(
+        file_pickers.QFileDialog, "getOpenFileName",
+        lambda parent, title, start_dir, file_filter: (starts.append(start_dir) or "", ""),
+    )
+    for recents in ([], [str(tmp_path / "missing" / "app" / "main.py")]):
+        controller = FilePickerController(make_icon_picker_app(state_data={"recent_scripts": recents}))
+        controller.select_script()
+        controller.select_icon()
+        assert starts[-2:] == [controller._desktop_path()] * 2
+
+
+def test_python_file_button_folder_picker_uses_remembered_projects_folder(monkeypatch, tmp_path):
+    project = tmp_path / "projects" / "app"
+    project.mkdir(parents=True)
+    script = str(project / "main.py")
+    starts = []
+    monkeypatch.setattr(
+        file_pickers.QFileDialog, "getExistingDirectory",
+        lambda parent, title, start_dir: starts.append(start_dir) or "",
+    )
+
+    for current_script in (script, ""):
+        app = make_icon_picker_app(script_path=current_script, state_data={"recent_scripts": [script]})
+        FilePickerController(app).select_script_folder()
+
+    assert starts == [os.path.normpath(str(project.parent))] * 2
+
+
 def test_output_picker_uses_remembered_non_desktop_start_dir(monkeypatch, tmp_path):
-    remembered_dir = tmp_path / "dist"
-    remembered_dir.mkdir()
+    remembered_dir = tmp_path / "Local Exes" / "Pre Dock"
+    remembered_dir.mkdir(parents=True)
     app = make_output_picker_app(last_non_desktop_output_dir=str(remembered_dir))
     controller = FilePickerController(app)
     start_dirs = []
@@ -227,7 +276,15 @@ def test_output_picker_uses_remembered_non_desktop_start_dir(monkeypatch, tmp_pa
 
     controller.select_output_folder()
 
-    assert start_dirs == [os.path.normpath(str(remembered_dir))]
+    assert start_dirs == [os.path.normpath(str(remembered_dir.parent))]
+
+
+def test_output_picker_keeps_local_exes_as_start_dir_when_selected(tmp_path):
+    local_exes = tmp_path / "Local Exes"
+    local_exes.mkdir()
+    controller = FilePickerController(make_output_picker_app(last_output_dir=str(local_exes)))
+
+    assert controller._resolve_output_start_dir() == os.path.normpath(str(local_exes))
 
 
 def test_selecting_desktop_output_does_not_overwrite_remembered_non_desktop(monkeypatch, tmp_path):
