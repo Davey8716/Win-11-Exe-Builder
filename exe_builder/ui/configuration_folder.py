@@ -11,10 +11,11 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QPushButton, QVBoxLayout,
+    QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QVBoxLayout,
 )
 
-from .styles import Colors, apply_native_title_bar_style, button_base, qcolor_name
+from .styles import (CONFIRMATION_MESSAGE_BOX_STYLE, Colors, apply_native_title_bar_style,
+                     button_base, qcolor_name)
 
 
 class ConfigurationDialog(QDialog):
@@ -104,6 +105,8 @@ class ConfigurationFolderWizard(ConfigurationDialog):
 class ConfigurationImportPicker(ConfigurationDialog):
     def __init__(self, controller, builder):
         super().__init__(controller.host, f"Import { {'python': 'Python', 'dotnet': 'C#', 'installer': 'Installer'}[builder]} configurations")
+        self.controller = controller
+        self.builder = builder
         self.path = None
         location = QLabel(f'<a href="folder" style="color: #7dbbff;">{html.escape(controller.folder)}</a>')
         location.setAccessibleName("Open configuration folder")
@@ -117,19 +120,62 @@ class ConfigurationImportPicker(ConfigurationDialog):
         self.files = QListWidget()
         self.files.setMinimumHeight(210)
         self.files.setAccessibleName("Configuration backups, newest first")
-        paths = controller.import_backups().get(builder, [])
+        self.body.addWidget(self.files)
+        self.import_buttons = self.buttons("Import")
+        self.files.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.files.customContextMenuRequested.connect(self.show_context_menu)
+        self.files.itemDoubleClicked.connect(lambda _: self.accept())
+        self.refresh_files()
+
+    def refresh_files(self):
+        self.files.clear()
+        paths = self.controller.import_backups().get(self.builder, [])
         for path in paths:
             item = QListWidgetItem(path.name)
             item.setData(Qt.UserRole, str(path))
             self.files.addItem(item)
-        self.body.addWidget(self.files)
-        buttons = self.buttons("Import")
-        buttons.button(QDialogButtonBox.Save).setEnabled(bool(paths))
+        self.import_buttons.button(QDialogButtonBox.Save).setEnabled(bool(paths))
         if paths:
             self.files.setCurrentRow(0)
+            self.error.hide()
         else:
             self.show_error("No JSON backups found. Copy your configuration backups into this folder first.")
-        self.files.itemDoubleClicked.connect(lambda _: self.accept())
+
+    def show_context_menu(self, position):
+        item = self.files.itemAt(position)
+        menu = QMenu(self)
+        if item is not None:
+            self.files.setCurrentItem(item)
+            menu.addAction("Delete", lambda: self.delete_backups([item.data(Qt.UserRole)]))
+        if self.files.count():
+            menu.addAction("Delete all", lambda: self.delete_backups(
+                [self.files.item(i).data(Qt.UserRole) for i in range(self.files.count())], all_items=True))
+            menu.exec(self.files.viewport().mapToGlobal(position))
+
+    def delete_backups(self, paths, all_items=False):
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("Delete configuration backups" if all_items else "Delete configuration backup")
+        dialog.setText("Permanently delete all configuration backups shown here?" if all_items
+                       else f"Permanently delete configuration backup '{Path(paths[0]).name}'?")
+        dialog.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        dialog.setDefaultButton(QMessageBox.No)
+        dialog.setIcon(QMessageBox.Warning)
+        dialog.setStyleSheet(CONFIRMATION_MESSAGE_BOX_STYLE)
+        if dialog.exec() != QMessageBox.Yes:
+            return
+        errors = []
+        for name in paths:
+            path = Path(name)
+            try:
+                if not self.controller.contains(path) or path.suffix.lower() != ".json" or not path.is_file():
+                    raise OSError("File is missing or no longer inside the configuration folder")
+                path.unlink()
+            except OSError as error:
+                errors.append(f"{path.name}: {error}")
+        self.refresh_files()
+        self.controller.host.configuration_menu_btn.refresh_actions()
+        if errors:
+            self.show_error("Could not delete configuration backup(s):\n" + "\n".join(errors))
 
     def accept(self):
         item = self.files.currentItem()

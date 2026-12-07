@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtWidgets import QApplication, QDialog, QLabel, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QLabel, QMessageBox, QWidget
 
 from exe_builder.controllers.state_controller import StateController
 from exe_builder.ui import configuration_folder as module
@@ -146,8 +146,10 @@ def test_picker_lists_json_newest_first_and_cancel_does_not_import(controller, t
     controller.set_folder(str(tmp_path))
     older = tmp_path / "old.json"
     newer = tmp_path / "new.JSON"
-    older.write_text("{}")
-    newer.write_text("{}")
+    payload = json.dumps({"format": "win11-exe-builder-saved-setups", "builder": "python",
+                          "version": 2, "saved_setups": [{}]})
+    older.write_text(payload)
+    newer.write_text(payload)
     (tmp_path / "ignore.txt").touch()
     os.utime(older, (100, 100))
     os.utime(newer, (200, 200))
@@ -160,6 +162,53 @@ def test_picker_lists_json_newest_first_and_cancel_does_not_import(controller, t
     assert controller.import_path("python") is None
 
 
+@pytest.mark.parametrize("builder", ["python", "dotnet", "installer"])
+def test_picker_deletes_backups_and_preserves_other_types(controller, tmp_path, monkeypatch, builder):
+    controller.set_folder(str(tmp_path))
+    def backup(name, mode):
+        path = tmp_path / name
+        path.write_text(json.dumps({"format": "win11-exe-builder-saved-setups", "builder": mode,
+                                    "version": 2, "saved_setups": [{}]}))
+        return path
+    first = backup("first.json", builder)
+    second = backup("second.json", builder)
+    other = backup("other.json", "installer" if builder != "installer" else "python")
+    picker = ConfigurationImportPicker(controller, builder)
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.No)
+    picker.delete_backups([str(first)])
+    assert first.exists()
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.Yes)
+    picker.delete_backups([str(first)])
+    assert not first.exists() and second.exists()
+    assert picker.files.count() == 1
+    picker.delete_backups([picker.files.item(i).data(module.Qt.UserRole)
+                           for i in range(picker.files.count())], all_items=True)
+    assert not second.exists() and other.exists()
+    assert picker.files.count() == 0
+    assert not picker.import_buttons.button(QDialogButtonBox.Save).isEnabled()
+    assert "No JSON backups" in picker.error.text()
+    picker.close()
+
+
+def test_picker_reports_partial_delete_failure(controller, tmp_path, monkeypatch):
+    controller.set_folder(str(tmp_path))
+    paths = [tmp_path / "one.json", tmp_path / "two.json"]
+    for path in paths:
+        path.write_text(json.dumps({"format": "win11-exe-builder-saved-setups", "builder": "python",
+                                    "version": 2, "saved_setups": [{}]}))
+    picker = ConfigurationImportPicker(controller, "python")
+    original = Path.unlink
+    def unlink(path, *args, **kwargs):
+        if path == paths[0]:
+            raise PermissionError("Locked")
+        return original(path, *args, **kwargs)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.Yes)
+    picker.delete_backups([str(path) for path in paths], all_items=True)
+    assert paths[0].exists() and not paths[1].exists()
+    assert picker.files.count() == 1
+    assert "Locked" in picker.error.text()
+    picker.close()
 def test_empty_picker_explains_how_to_add_backups(controller, tmp_path):
     controller.set_folder(str(tmp_path))
     picker = ConfigurationImportPicker(controller, "installer")
