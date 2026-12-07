@@ -223,7 +223,7 @@ def test_script_and_icon_pickers_use_remembered_projects_folder(monkeypatch, tmp
     )
 
     for current_script in (script, ""):
-        app = make_icon_picker_app(script_path=current_script, state_data={"recent_scripts": [script]})
+        app = make_icon_picker_app(script_path=current_script, state_data={"recent_scripts": [script]}, projects_master_folder=str(project.parent))
         controller = FilePickerController(app)
         controller.select_script()
         controller.select_icon()
@@ -255,7 +255,7 @@ def test_python_file_button_folder_picker_uses_remembered_projects_folder(monkey
     )
 
     for current_script in (script, ""):
-        app = make_icon_picker_app(script_path=current_script, state_data={"recent_scripts": [script]})
+        app = make_icon_picker_app(script_path=current_script, state_data={"recent_scripts": [script]}, projects_master_folder=str(project.parent))
         FilePickerController(app).select_script_folder()
 
     assert starts == [os.path.normpath(str(project.parent))] * 2
@@ -264,7 +264,7 @@ def test_python_file_button_folder_picker_uses_remembered_projects_folder(monkey
 def test_output_picker_uses_remembered_non_desktop_start_dir(monkeypatch, tmp_path):
     remembered_dir = tmp_path / "Local Exes" / "Pre Dock"
     remembered_dir.mkdir(parents=True)
-    app = make_output_picker_app(last_non_desktop_output_dir=str(remembered_dir))
+    app = make_output_picker_app(last_non_desktop_output_dir=str(remembered_dir), output_master_folder=str(remembered_dir.parent))
     controller = FilePickerController(app)
     start_dirs = []
 
@@ -282,7 +282,7 @@ def test_output_picker_uses_remembered_non_desktop_start_dir(monkeypatch, tmp_pa
 def test_output_picker_keeps_local_exes_as_start_dir_when_selected(tmp_path):
     local_exes = tmp_path / "Local Exes"
     local_exes.mkdir()
-    controller = FilePickerController(make_output_picker_app(last_output_dir=str(local_exes)))
+    controller = FilePickerController(make_output_picker_app(last_output_dir=str(local_exes), output_master_folder=str(local_exes)))
 
     assert controller._resolve_output_start_dir() == os.path.normpath(str(local_exes))
 

@@ -125,16 +125,8 @@ class FilePickerController:
     # ============================================================
 
     def _resolve_projects_start_dir(self):
-        script = getattr(self.app, "script_path", "")
-        if not script:
-            recents = getattr(self.app, "state_data", {}).get("recent_scripts", [])
-            script = recents[0] if recents else ""
-        if script:
-            project_folder = os.path.dirname(os.path.abspath(script))
-            projects_folder = os.path.dirname(project_folder)
-            if os.path.isdir(project_folder) and os.path.isdir(projects_folder):
-                return os.path.normpath(projects_folder)
-        return self._desktop_path()
+        folder = getattr(self.app, "projects_master_folder", "")
+        return folder if folder and os.path.isdir(folder) else self._desktop_path()
 
     def select_script(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -317,15 +309,8 @@ class FilePickerController:
         return bool(path and os.path.isdir(path) and not self._is_desktop_path(path))
 
     def _resolve_output_start_dir(self):
-        for attr in ("last_output_dir", "last_non_desktop_output_dir", "output_path"):
-            raw_path = getattr(self.app, attr, "") or ""
-            path = os.path.normpath(raw_path) if raw_path else ""
-            if self._valid_non_desktop_output_dir(path):
-                if os.path.basename(path).casefold() == "local exes":
-                    return path
-                return os.path.dirname(path)
-
-        return self._desktop_path()
+        folder = getattr(self.app, "output_master_folder", "")
+        return folder if folder and os.path.isdir(folder) else self._desktop_path()
 
     def select_output_folder(self):
         start_dir = self._resolve_output_start_dir()

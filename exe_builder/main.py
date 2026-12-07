@@ -30,6 +30,7 @@ from exe_builder.build.datetime_build_options import (
     USA_MASS_DATETIME_BUILD_SENTINEL,
 )
 from exe_builder.controllers.environment_sync_controller import EnvironmentSyncController
+from exe_builder.controllers.folder_comparison import create_missing_project_folders
 from exe_builder.ui.configuration_menu import ConfigurationMenu
 from exe_builder.ui.saved_setup_context_menu import SavedSetupContextMenu
 from exe_builder.ui.path_hover import attach_path_hovers
@@ -343,6 +344,9 @@ class EXEBuilderApp(QWidget):
         self.run_built_app_after_build = QCheckBox("Run Built App")
         self.close_after_build = QCheckBox("Close After Build")
         self.open_app_data_btn = QPushButton("Open App Data")
+        self.folder_compare_toggle = QCheckBox("Match project output folders")
+        self.projects_master_btn = QPushButton("Choose Projects Master Folder")
+        self.output_master_btn = QPushButton("Choose Output Master Folder")
 
         toggle_grid = QGridLayout()
         toggle_grid.setContentsMargins(0, 0, 0, 0)
@@ -360,13 +364,16 @@ class EXEBuilderApp(QWidget):
         toggle_grid.addWidget(self.close_after_build, 2, 0, alignment=Qt.AlignLeft | Qt.AlignTop)
         toggle_grid.addWidget(self.suppress_exit_dialogue, 3, 0, alignment=Qt.AlignLeft | Qt.AlignTop)
         toggle_grid.addWidget(self.open_app_data_btn, 4, 0, alignment=Qt.AlignLeft | Qt.AlignTop)
+        toggle_grid.addWidget(self.folder_compare_toggle, 5, 0, 1, 2, alignment=Qt.AlignLeft | Qt.AlignTop)
+        toggle_grid.addWidget(self.projects_master_btn, 6, 0, alignment=Qt.AlignLeft | Qt.AlignTop)
+        toggle_grid.addWidget(self.output_master_btn, 6, 1, alignment=Qt.AlignLeft | Qt.AlignTop)
         toggle_grid.addWidget(self.pin_built_exe_after_build, 2, 1, alignment=Qt.AlignLeft | Qt.AlignTop)
         toggle_grid.addWidget(self.create_desktop_shortcut_after_build, 3, 1, alignment=Qt.AlignLeft | Qt.AlignTop)
 
         self.build_options_dialog = QDialog(self)
         self.build_options_dialog.setWindowTitle("Global Build Options")
         self.build_options_dialog.setModal(True)
-        self.build_options_dialog.setFixedSize(500, 260)
+        self.build_options_dialog.setFixedSize(550, 340)
         self.build_options_dialog.setStyleSheet(BUILD_OPTIONS_DIALOG_STYLE)
         apply_build_options_title_bar_style(self.build_options_dialog)
 
@@ -1240,6 +1247,9 @@ class EXEBuilderApp(QWidget):
             cb.setChecked(True)
             cb.setFont(QFont("Rubik", 11, QFont.Bold))
 
+        self.folder_compare_toggle.setFont(QFont("Rubik", 11, QFont.Bold))
+        self.projects_master_btn.setFont(QFont("Rubik", 11, QFont.Bold))
+        self.output_master_btn.setFont(QFont("Rubik", 11, QFont.Bold))
         self.suppress_exit_dialogue.setChecked(False)
 
         self.open_output_dir_after_build.setFixedSize(240, 28)
@@ -1373,6 +1383,11 @@ class EXEBuilderApp(QWidget):
         attach_path_hovers(self)
         self._loading_state = False
         self.state_ctrl.load_state()
+        self.folder_compare_toggle.setChecked(bool(self.folder_comparison_enabled))
+        self._refresh_master_folder_tooltips()
+        self.projects_master_btn.clicked.connect(lambda: self._choose_master_folder("projects"))
+        self.output_master_btn.clicked.connect(lambda: self._choose_master_folder("output"))
+        self.folder_compare_toggle.toggled.connect(self._toggle_folder_comparison)
         self.installer_panel.initialize_interpreter(seed=False)
         self.installer_panel.restore_active_setup()
         self.workflow_controller.restore_controls()
@@ -1455,6 +1470,42 @@ class EXEBuilderApp(QWidget):
         self._sync_paired_section_geometry()
         self._sync_center_divider_height()
         self._sync_dotnet_center_divider_height()
+
+    def _refresh_master_folder_tooltips(self):
+        desktop = self.file_pickers._desktop_path()
+        self.projects_master_btn.setToolTip(self.projects_master_folder or f"Not chosen; picker starts at {desktop}")
+        self.output_master_btn.setToolTip(self.output_master_folder or f"Not chosen; picker starts at {desktop}")
+
+    def _choose_master_folder(self, kind):
+        attr = "projects_master_folder" if kind == "projects" else "output_master_folder"
+        current = getattr(self, attr, "") or self.file_pickers._desktop_path()
+        folder = QFileDialog.getExistingDirectory(self, f"Choose {kind.title()} Master Folder", current)
+        if folder:
+            setattr(self, attr, os.path.normpath(folder))
+            self._refresh_master_folder_tooltips()
+            self.state_ctrl.save_preferences()
+
+    def _toggle_folder_comparison(self, enabled):
+        self.folder_comparison_enabled = enabled
+        if enabled:
+            try:
+                if not self.projects_master_folder or not self.output_master_folder:
+                    raise ValueError("Choose both master folders before switching on folder matching.")
+                created, errors = create_missing_project_folders(self.projects_master_folder, self.output_master_folder)
+            except (OSError, ValueError) as error:
+                self.folder_compare_toggle.blockSignals(True)
+                self.folder_compare_toggle.setChecked(False)
+                self.folder_compare_toggle.blockSignals(False)
+                self.folder_comparison_enabled = False
+                QMessageBox.warning(self, "Match project output folders", str(error))
+            else:
+                message = f"Created {len(created)} empty folder(s)."
+                if created:
+                    message += "\n\n" + "\n".join(f"{side} / {name}" for side, name in created)
+                if errors:
+                    message += "\n\nCould not match:\n" + "\n".join(errors)
+                QMessageBox.information(self, "Match project output folders", message)
+        self.state_ctrl.save_preferences()
 
     def _show_build_options(self):
         """Open the compact dialog that contains the build option controls."""
@@ -3996,15 +4047,13 @@ class EXEBuilderApp(QWidget):
             timer.stop()
 
     def _select_dotnet_project(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Select C# Project", "", "C# Project Files (*.csproj)")
+        path, _ = QFileDialog.getOpenFileName(self, "Select C# Project", self.file_pickers._resolve_projects_start_dir(), "C# Project Files (*.csproj)")
         if path:
             self.dotnet_publish_controller.select_path("project", path)
 
     def _select_dotnet_output(self):
         desktop = os.path.normpath(os.path.join(os.path.expanduser("~"), "Desktop"))
-        saved = getattr(self, "csharp_state_data", {}).get("last_non_desktop_output_folder", "")
-        current = self.dotnet_output_input.text()
-        start = next((p for p in (saved, current) if p and os.path.isdir(p) and os.path.normcase(os.path.normpath(p)) != os.path.normcase(desktop)), desktop)
+        start = self.file_pickers._resolve_output_start_dir()
         path = QFileDialog.getExistingDirectory(self, "Select Publish Output Folder", start)
         if path:
             path = os.path.normpath(path)

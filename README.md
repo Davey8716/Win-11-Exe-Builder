@@ -46,6 +46,10 @@ C# builds require an SDK-style `.csproj` and support `win-x64` and `win-arm64`. 
 
 Builds are staged before replacing existing output, so a failed or cancelled build preserves the previous working version. Batch builds publish each variant separately. Windows may cache an old icon when rebuilding with the same filename; a unique name helps avoid this.
 
+## Match project and output folders
+
+In the options menu (☰), choose your projects and output master folders. Project and output pickers start in these folders, or on the Desktop until a master folder is chosen. Switch on **Match project output folders** to create empty folders on either side for immediate folder names missing from the other master folder. This runs when switched on; switch it off and on to compare again. It does not copy files or build EXEs.
+
 ## Build an installer
 
 In **Installer Builder**, configure the application details, files, shortcuts, uninstaller, documentation, installation mode, and compiler settings. Select an existing EXE and its supporting files, or start from a saved Python build. The generated setup EXE is placed in a subfolder named after the setup filename within the selected installer output folder (or the Desktop by default).
