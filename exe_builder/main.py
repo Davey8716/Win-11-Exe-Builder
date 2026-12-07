@@ -1388,6 +1388,13 @@ class EXEBuilderApp(QWidget):
         self.projects_master_btn.clicked.connect(lambda: self._choose_master_folder("projects"))
         self.output_master_btn.clicked.connect(lambda: self._choose_master_folder("output"))
         self.folder_compare_toggle.toggled.connect(self._toggle_folder_comparison)
+        self.folder_comparison_timer = QTimer(self)
+        self.folder_comparison_timer.setInterval(2000)
+        self.folder_comparison_timer.timeout.connect(self._check_master_folders)
+        self._folder_comparison_last_error = ""
+        if self.folder_comparison_enabled:
+            self.folder_comparison_timer.start()
+            QTimer.singleShot(0, self._check_master_folders)
         self.installer_panel.initialize_interpreter(seed=False)
         self.installer_panel.restore_active_setup()
         self.workflow_controller.restore_controls()
@@ -1484,28 +1491,43 @@ class EXEBuilderApp(QWidget):
             setattr(self, attr, os.path.normpath(folder))
             self._refresh_master_folder_tooltips()
             self.state_ctrl.save_preferences()
+            if self.folder_comparison_enabled:
+                self._check_master_folders()
 
     def _toggle_folder_comparison(self, enabled):
         self.folder_comparison_enabled = enabled
         if enabled:
-            try:
-                if not self.projects_master_folder or not self.output_master_folder:
-                    raise ValueError("Choose both master folders before switching on folder matching.")
-                created, errors = create_missing_project_folders(self.projects_master_folder, self.output_master_folder)
-            except (OSError, ValueError) as error:
+            if not self.projects_master_folder or not self.output_master_folder:
                 self.folder_compare_toggle.blockSignals(True)
                 self.folder_compare_toggle.setChecked(False)
                 self.folder_compare_toggle.blockSignals(False)
                 self.folder_comparison_enabled = False
-                QMessageBox.warning(self, "Match project output folders", str(error))
+                QMessageBox.warning(self, "Match project output folders",
+                                    "Choose both master folders before switching on folder matching.")
             else:
-                message = f"Created {len(created)} empty folder(s)."
-                if created:
-                    message += "\n\n" + "\n".join(f"{side} / {name}" for side, name in created)
-                if errors:
-                    message += "\n\nCould not match:\n" + "\n".join(errors)
-                QMessageBox.information(self, "Match project output folders", message)
+                self._folder_comparison_last_error = ""
+                self.folder_comparison_timer.start()
+                self._check_master_folders()
+        else:
+            self.folder_comparison_timer.stop()
+            self._folder_comparison_last_error = ""
         self.state_ctrl.save_preferences()
+
+    def _check_master_folders(self):
+        if not self.folder_comparison_enabled:
+            return
+        try:
+            if not self.projects_master_folder or not self.output_master_folder:
+                raise ValueError("Choose both master folders before switching on folder matching.")
+            _, errors = create_missing_project_folders(self.projects_master_folder, self.output_master_folder)
+            message = "\n".join(errors)
+        except (OSError, ValueError) as error:
+            message = str(error)
+        if message and message != self._folder_comparison_last_error:
+            self._folder_comparison_last_error = message
+            QMessageBox.warning(self, "Match project output folders", message)
+        elif not message:
+            self._folder_comparison_last_error = ""
 
     def _show_build_options(self):
         """Open the compact dialog that contains the build option controls."""
@@ -4388,6 +4410,7 @@ class EXEBuilderApp(QWidget):
 
         self._is_closing = True
         self._stop_output_folder_monitor()
+        self.folder_comparison_timer.stop()
         if installer is not None:
             installer.refresh_timer.stop()
             installer.validation.stop()

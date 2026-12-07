@@ -48,7 +48,7 @@ Builds are staged before replacing existing output, so a failed or cancelled bui
 
 ## Match project and output folders
 
-In the options menu (☰), choose your projects and output master folders. Project and output pickers start in these folders, or on the Desktop until a master folder is chosen. Switch on **Match project output folders** to create empty folders on either side for immediate folder names missing from the other master folder. This runs when switched on; switch it off and on to compare again. It does not copy files or build EXEs.
+In the options menu (☰), choose your projects and output master folders. Project and output pickers start in these folders, or on the Desktop until a master folder is chosen. Switch on **Match project output folders** to create empty folders on either side for immediate folder names missing from the other master folder. While switched on, the builder checks both folders every two seconds while it is running, including after a restart. It does not copy files or build EXEs.
 
 ## Build an installer
 

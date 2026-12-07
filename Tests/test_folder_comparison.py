@@ -30,7 +30,7 @@ def test_conflicts_are_reported_and_nested_folders_rejected(tmp_path):
         create_missing_project_folders(source, source)
 
 
-def test_toggle_runs_only_when_switched_on_and_preferences_persist(tmp_path, monkeypatch):
+def test_toggle_checks_continuously_and_preferences_persist(tmp_path, monkeypatch):
     import ctypes
     import os
     import sys
@@ -52,20 +52,33 @@ def test_toggle_runs_only_when_switched_on_and_preferences_persist(tmp_path, mon
     window.output_master_folder = str(output)
     window.folder_compare_toggle.setChecked(True)
     assert (output / 'First').is_dir()
+    assert window.folder_comparison_timer.isActive()
+    assert window.folder_comparison_timer.interval() == 2000
     (source / 'Second').mkdir()
     window.state_ctrl.save_preferences()
-    window.folder_compare_toggle.setChecked(False)
-    window.folder_compare_toggle.setChecked(True)
+    window.folder_comparison_timer.timeout.emit()
     assert (output / 'Second').is_dir()
+    (output / 'OutputSecond').mkdir()
+    window.folder_comparison_timer.timeout.emit()
+    assert (source / 'OutputSecond').is_dir()
+    window.folder_compare_toggle.setChecked(False)
+    assert not window.folder_comparison_timer.isActive()
+    (source / 'Disabled').mkdir()
+    window.folder_comparison_timer.timeout.emit()
+    assert not (output / 'Disabled').exists()
+    window.folder_compare_toggle.setChecked(True)
+    assert (output / 'Disabled').is_dir()
     window.state_ctrl.save_preferences()
     (source / 'Third').mkdir()
     window.suppress_exit_dialogue_enabled = True
     window.close()
     again = EXEBuilderApp()
     assert again.folder_compare_toggle.isChecked()
+    assert again.folder_comparison_timer.isActive()
     assert again.projects_master_folder == str(source)
     assert again.output_master_folder == str(output)
-    assert not (output / 'Third').exists()
+    app.processEvents()
+    assert (output / 'Third').is_dir()
     again.suppress_exit_dialogue_enabled = True
     again.close()
     app.processEvents()
