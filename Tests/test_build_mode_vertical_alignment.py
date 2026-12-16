@@ -36,7 +36,8 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
         assert build_options_dialog.size().height() == 340
         assert build_options_grid.horizontalSpacing() == 20
         assert build_options_grid.verticalSpacing() == 8
-        assert build_options_grid.itemAtPosition(4, 0).widget() is window.open_app_data_btn
+        assert build_options_grid.itemAtPosition(5, 0).widget() is window.projects_master_btn
+        assert build_options_grid.itemAtPosition(6, 0).widget() is window.open_app_data_btn
         assert build_options_grid.itemAtPosition(2, 1).widget() is window.pin_built_exe_after_build
         close_font = window.build_options_close_btn.font()
         assert close_font.family() == "Rubik"
