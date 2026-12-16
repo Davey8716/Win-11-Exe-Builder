@@ -25,6 +25,7 @@ from .validation import PENDING, ValidationCoordinator
 from .setup_presets import PresetStore, capture_settings, restore_settings
 from .python_config_source import PythonConfigSource
 from exe_builder.ui.saved_setup_context_menu import SavedSetupContextMenu
+from exe_builder.ui.setup_order import order_saved_setups, saved_setup_label
 from exe_builder.ui.styles import (
     Colors, qcolor_name, build_mode_button_font, vertical_scrollbar_style,
     COMBO_BOX_STYLE, button_base,
@@ -706,7 +707,7 @@ class InstallerPanel(QWidget):
         index = self.preset_dropdown.findData(preset_id)
         if index <= 0:
             return
-        if not self.confirm_delete_setup(self.preset_dropdown.itemText(index)):
+        if not self.confirm_delete_setup(saved_setup_label(self.preset_dropdown, index)):
             return
         selected_id = self.preset_dropdown.currentData()
         try:
@@ -809,6 +810,7 @@ class InstallerPanel(QWidget):
             self.preset_warning.setText(self._source_message)
         self.preset_warning.setVisible(bool(self.preset_warning.text()))
         index = self.preset_dropdown.findData(selected_id)
+        index = order_saved_setups((self.preset_dropdown, self.build_preset_dropdown), max(0, index))
         self.preset_dropdown.setCurrentIndex(max(0, index))
         self.preset_dropdown.blockSignals(previous)
         self.build_preset_dropdown.blockSignals(build_previous)
@@ -841,6 +843,9 @@ class InstallerPanel(QWidget):
             self.preset_warning.setVisible(True)
             return False
         self._restoring = False
+        index = order_saved_setups((self.preset_dropdown, self.build_preset_dropdown),
+                                   self.preset_dropdown.findData(self.active_preset_id))
+        self.sync_preset_selection(self.preset_dropdown, index)
         self._reachable = 1
         self.finish_page.output = None
         self.finish_page.artifact_exists = False

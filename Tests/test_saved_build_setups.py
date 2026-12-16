@@ -136,7 +136,7 @@ def test_save_restore_restart_and_delete_build_setup(monkeypatch, tmp_path, with
         window.save_build_setup_btn.click()
         assert len(window.saved_build_setups) == 1
         assert window.saved_build_setup_dropdown.count() == 2
-        assert window.saved_build_setup_dropdown.itemText(1) == "Local Exes / Audio Book / Audio Book"
+        assert window.saved_build_setup_dropdown.itemText(1) == "Local Exes / Audio Book / Audio Book - current - "
         saved_file = tmp_path / "EXEBuilder" / "python_exe_builder_state.json"
         assert len(json.loads(saved_file.read_text())["saved_build_setups"]) == 1
 
@@ -357,7 +357,7 @@ def test_save_restore_restart_and_delete_dotnet_build_setup(monkeypatch, tmp_pat
         window.dotnet_save_build_setup_btn.click()
         assert len(window.saved_dotnet_build_setups) == 1
         assert window.saved_dotnet_build_setup_dropdown.count() == 2
-        assert window.saved_dotnet_build_setup_dropdown.itemText(1) == "Local Exes / Reader / Reader"
+        assert window.saved_dotnet_build_setup_dropdown.itemText(1) == "Local Exes / Reader / Reader - current - "
         assert window.saved_dotnet_build_setup_dropdown.currentIndex() == 1
         assert window.dotnet_delete_build_setup_btn.isEnabled()
         assert window.dotnet_delete_selected_build_setup_action.isEnabled()

@@ -33,6 +33,7 @@ from exe_builder.controllers.environment_sync_controller import EnvironmentSyncC
 from exe_builder.controllers.folder_comparison import create_missing_project_folders
 from exe_builder.ui.configuration_menu import ConfigurationMenu
 from exe_builder.ui.saved_setup_context_menu import SavedSetupContextMenu
+from exe_builder.ui.setup_order import order_saved_setups, saved_setup_label
 from exe_builder.ui.path_hover import attach_path_hovers
 from exe_builder.ui.clickable_path_label import ClickablePathLabel
 from exe_builder.ui.tooltips import attach_tooltips
@@ -2055,6 +2056,8 @@ class EXEBuilderApp(QWidget):
                 break
         if matching_index == 0:
             self._active_python_build_setup = None
+        matching_index = order_saved_setups(
+            (dropdown, getattr(self, "python_sidebar_setup_dropdown", None)), matching_index)
         for control in (dropdown, getattr(self, "python_sidebar_setup_dropdown", None)):
             if control is not None:
                 previous = control.blockSignals(True)
@@ -2606,6 +2609,7 @@ class EXEBuilderApp(QWidget):
                     and self.saved_dotnet_build_setups[setup_index] == current_setup):
                 matching_index = dropdown_index
                 break
+        matching_index = order_saved_setups((dropdown,), matching_index)
         if dropdown.currentIndex() != matching_index:
             previous = dropdown.blockSignals(True)
             dropdown.setCurrentIndex(matching_index)
@@ -2670,7 +2674,7 @@ class EXEBuilderApp(QWidget):
         if not isinstance(setup_index, int) or setup_index >= len(self.saved_dotnet_build_setups):
             return
         if not self._confirm_delete_saved_dotnet_build_setup(
-            self.saved_dotnet_build_setup_dropdown.itemText(index)
+            saved_setup_label(self.saved_dotnet_build_setup_dropdown, index)
         ):
             return
         del self.saved_dotnet_build_setups[setup_index]
@@ -2856,7 +2860,7 @@ class EXEBuilderApp(QWidget):
             return
         index = self.saved_build_setup_dropdown.findData(setup_index)
         if not self._confirm_delete_saved_build_setup(
-            self.saved_build_setup_dropdown.itemText(index)
+            saved_setup_label(self.saved_build_setup_dropdown, index)
         ):
             return
         del self.saved_build_setups[setup_index]
