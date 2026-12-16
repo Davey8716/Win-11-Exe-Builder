@@ -34,6 +34,7 @@ from exe_builder.controllers.folder_comparison import create_missing_project_fol
 from exe_builder.ui.configuration_menu import ConfigurationMenu
 from exe_builder.ui.build_options_dialog import BuildOptionsDialog
 from exe_builder.ui.window_border import WindowBorder, WindowTitleBar
+from exe_builder.ui.options_button import OptionsButton
 from exe_builder.ui.saved_setup_context_menu import SavedSetupContextMenu
 from exe_builder.ui.setup_order import order_saved_setups, saved_setup_label
 from exe_builder.ui.path_hover import attach_path_hovers
@@ -300,7 +301,7 @@ class EXEBuilderApp(QWidget):
         self.title_label.setAlignment(Qt.AlignCenter)
         self.title_label.setStyleSheet(APP_TITLE_LABEL_STYLE)
 
-        self.build_options_btn = QPushButton("☰")
+        self.build_options_btn = OptionsButton("☰")
         self.build_options_btn.setObjectName("buildOptionsButton")
         self.build_options_btn.setAccessibleName("Options menu")
         self.build_options_btn.setAccessibleDescription(
