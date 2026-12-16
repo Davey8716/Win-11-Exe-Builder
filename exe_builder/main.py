@@ -3216,7 +3216,7 @@ class EXEBuilderApp(QWidget):
                 frames.append(summaries[label][1])
             if label == "Build":
                 frames.append(build_summary)
-            color = qcolor_name(Colors.SUCCESS if ready[label] and not building else Colors.ERROR)
+            color = qcolor_name(Colors.SUCCESS if building or ready[label] else Colors.ERROR)
             for frame in frames:
                 if frame.objectName() != "configurationFrame":
                     continue

@@ -41,7 +41,9 @@ def test_python_readiness_borders_follow_continuation_and_build(window, tmp_path
     window.build_cancellation = SimpleNamespace(cancel_build=lambda: None)
     window.building = True
     window.validation_controller.update_build_button()
-    assert_page(window, 'python', 'Build', False)
+    for label in ('Environment Sync', 'Interpreter', 'Icons', 'File', 'Output', 'Build'):
+        assert_page(window, 'python', label, True)
+    assert qcolor_name(Colors.CANCEL) in window.build_btn.styleSheet()
     window.building = False
     window.script_path_input.clear()
     window._update_python_navigation()
@@ -66,7 +68,9 @@ def test_dotnet_readiness_borders_survive_refresh_and_reset(window, tmp_path, mo
         assert_page(window, 'dotnet', label, True)
     window.building = True
     window.dotnet_publish_controller.refresh_ui()
-    assert_page(window, 'dotnet', 'Build', False)
+    for label in ('Icons Select', 'File Select', 'Output Select', 'Build'):
+        assert_page(window, 'dotnet', label, True)
+    assert qcolor_name(Colors.CANCEL) in window.dotnet_publish_btn.styleSheet()
     window.building = False
     window.dotnet_project_input.clear()
     window.dotnet_publish_controller.refresh_ui()
