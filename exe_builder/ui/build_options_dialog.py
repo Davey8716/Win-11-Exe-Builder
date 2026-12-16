@@ -4,7 +4,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QFont, QPainter, QPen
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QWidget
 
-from .styles import Colors
+from .styles import Colors, WINDOW_CORNER_RADIUS
 
 
 class BuildOptionsDialog(QDialog):
@@ -33,7 +33,8 @@ class BuildOptionsDialog(QDialog):
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(QPen(Colors.BLACK, 3))
         painter.setBrush(Colors.WINDOW)
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5), 12, 12)
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5),
+                                WINDOW_CORNER_RADIUS, WINDOW_CORNER_RADIUS)
 
     def eventFilter(self, watched, event):
         if watched is self.title_bar:

@@ -7,7 +7,7 @@ from PySide6.QtGui import QFont, QPainterPath, QRegion
 from PySide6.QtWidgets import QMenu, QMessageBox, QPushButton
 
 from exe_builder.ui.styles import (
-    CONFIRMATION_MESSAGE_BOX_STYLE, Colors, button_base, qcolor_name,
+    CONFIRMATION_MESSAGE_BOX_STYLE, Colors, WINDOW_CORNER_RADIUS, button_base, qcolor_name,
 )
 from exe_builder.ui.configuration_folder import ConfigurationFolderController
 
@@ -16,7 +16,7 @@ class RoundedConfigurationMenu(QMenu):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         path = QPainterPath()
-        path.addRoundedRect(QRectF(self.rect()), 8, 8)
+        path.addRoundedRect(QRectF(self.rect()), WINDOW_CORNER_RADIUS, WINDOW_CORNER_RADIUS)
         self.setMask(QRegion(path.toFillPolygon().toPolygon()))
 
 
@@ -39,7 +39,7 @@ class ConfigurationMenu(QPushButton):
         menu_font = QFont("Rubik", 12, QFont.Bold)
         self.backup_menu.setFont(menu_font)
         self.backup_menu.setStyleSheet(
-            f"QMenu {{ background: {qcolor_name(Colors.WINDOW)}; color: white; border: 3px solid black; border-radius: 8px; padding: 4px 0; }}"
+            f"QMenu {{ background: {qcolor_name(Colors.WINDOW)}; color: white; border: 3px solid black; border-radius: {WINDOW_CORNER_RADIUS}px; padding: 4px 0; }}"
             "QMenu::item { padding: 6px 12px; }"
             f"QMenu::item:selected:enabled {{ background: {qcolor_name(Colors.SELECTION_BG)}; }}"
             f"QMenu::item:disabled {{ color: {qcolor_name(Colors.BUILD_DISABLED_TEXT)}; }}"

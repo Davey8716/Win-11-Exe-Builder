@@ -33,6 +33,7 @@ from exe_builder.controllers.environment_sync_controller import EnvironmentSyncC
 from exe_builder.controllers.folder_comparison import create_missing_project_folders
 from exe_builder.ui.configuration_menu import ConfigurationMenu
 from exe_builder.ui.build_options_dialog import BuildOptionsDialog
+from exe_builder.ui.window_border import WindowBorder, WindowTitleBar
 from exe_builder.ui.saved_setup_context_menu import SavedSetupContextMenu
 from exe_builder.ui.setup_order import order_saved_setups, saved_setup_label
 from exe_builder.ui.path_hover import attach_path_hovers
@@ -97,8 +98,8 @@ from exe_builder.ui.styles import (
 
 APP_FIXED_WIDTH = 850
 PYTHON_APP_FIXED_WIDTH = APP_FIXED_WIDTH + 10
-PYTHON_APP_FIXED_SIZE = (PYTHON_APP_FIXED_WIDTH, 885)
-DOTNET_APP_FIXED_SIZE = (APP_FIXED_WIDTH, 866)
+PYTHON_APP_FIXED_SIZE = (PYTHON_APP_FIXED_WIDTH, 915)
+DOTNET_APP_FIXED_SIZE = (APP_FIXED_WIDTH, 896)
 NAVIGATION_SIDEBAR_WIDTH = 205
 CONTENT_PANE_WIDTH = APP_FIXED_WIDTH - NAVIGATION_SIDEBAR_WIDTH
 PYTHON_CONTENT_PANE_WIDTH = PYTHON_APP_FIXED_WIDTH - NAVIGATION_SIDEBAR_WIDTH
@@ -242,10 +243,7 @@ class EXEBuilderApp(QWidget):
 
         self.setWindowFlags(
             Qt.Window
-            | Qt.WindowTitleHint
-            | Qt.WindowSystemMenuHint
-            | Qt.WindowMinimizeButtonHint
-            | Qt.WindowCloseButtonHint
+            | Qt.FramelessWindowHint
             | Qt.WindowStaysOnTopHint
             | Qt.MSWindowsFixedSizeDialogHint
         )
@@ -1478,6 +1476,9 @@ class EXEBuilderApp(QWidget):
         self._sync_paired_section_geometry()
         self._sync_center_divider_height()
         self._sync_dotnet_center_divider_height()
+        self.window_title_bar = WindowTitleBar(self)
+        root_layout.insertWidget(0, self.window_title_bar)
+        self.window_border = WindowBorder(self)
 
     def _refresh_master_folder_tooltips(self):
         desktop = self.file_pickers._desktop_path()
@@ -4453,7 +4454,6 @@ def main():
 
     window = EXEBuilderApp()
     window.show()
-    apply_native_title_bar_style(window)
     QTimer.singleShot(0, window.configuration_menu_btn.folder_controller.ensure_folder)
     return app.exec()
 

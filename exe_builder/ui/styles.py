@@ -50,6 +50,7 @@ def qcolor_name(color: QColor) -> str:
 
 
 BUILD_ACTION_BUTTON_SIZE = (180, 35)
+WINDOW_CORNER_RADIUS = 5
 
 
 def build_mode_button_font() -> QFont:
