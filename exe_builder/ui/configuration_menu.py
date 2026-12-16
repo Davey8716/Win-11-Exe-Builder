@@ -27,7 +27,8 @@ class ConfigurationMenu(QPushButton):
         self.setFont(font)
         self.setAcceptDrops(True)
         self.backup_menu = QMenu(self)
-        self.backup_menu.setFont(font)
+        menu_font = QFont("Rubik", 12, QFont.Bold)
+        self.backup_menu.setFont(menu_font)
         self.backup_menu.setStyleSheet(
             f"QMenu {{ background: {qcolor_name(Colors.POPUP_BG)}; color: white; border: 1px solid black; }}"
             "QMenu::item { padding: 6px 12px; }"
@@ -38,7 +39,7 @@ class ConfigurationMenu(QPushButton):
         for builder, label in (("python", "Python"), ("installer", "Installer")):
             for operation in ("import", "export"):
                 action = self.backup_menu.addAction(f"{operation.title()} {label} configurations")
-                action.setFont(font)
+                action.setFont(menu_font)
                 action.triggered.connect(
                     lambda checked=False, b=builder, op=operation: self.run_operation(b, op)
                 )
@@ -48,8 +49,8 @@ class ConfigurationMenu(QPushButton):
         self.backup_menu.addSeparator()
         self.open_folder_action = self.backup_menu.addAction("Open configuration folder")
         self.change_folder_action = self.backup_menu.addAction("Change configuration folder…")
-        self.open_folder_action.setFont(font)
-        self.change_folder_action.setFont(font)
+        self.open_folder_action.setFont(menu_font)
+        self.change_folder_action.setFont(menu_font)
         self.open_folder_action.triggered.connect(self.folder_controller.open_folder)
         self.change_folder_action.triggered.connect(lambda: self.folder_controller.configure())
         self.setMenu(self.backup_menu)
