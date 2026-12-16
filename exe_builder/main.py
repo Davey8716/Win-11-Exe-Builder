@@ -345,8 +345,8 @@ class EXEBuilderApp(QWidget):
         self.close_after_build = QCheckBox("Close After Build")
         self.open_app_data_btn = QPushButton("Open App Data")
         self.folder_compare_toggle = QCheckBox("Match project output folders")
-        self.projects_master_btn = QPushButton("Choose Projects Master Folder")
-        self.output_master_btn = QPushButton("Choose Output Master Folder")
+        self.projects_master_btn = QPushButton("Projects Master Folder")
+        self.output_master_btn = QPushButton("Output Master Folder")
 
         toggle_grid = QGridLayout()
         toggle_grid.setContentsMargins(0, 0, 0, 0)
@@ -1268,6 +1268,8 @@ class EXEBuilderApp(QWidget):
         self.run_built_app_after_build.setChecked(False)
         self.open_app_data_btn.setFixedSize(225, 28)
         self.open_app_data_btn.setFont(QFont("Rubik", 11, QFont.Bold))
+        self.projects_master_btn.setFixedSize(self.open_app_data_btn.size())
+        self.output_master_btn.setFixedSize(self.open_app_data_btn.size())
 
         for widget in [
             self.folder_btn,
@@ -1352,6 +1354,8 @@ class EXEBuilderApp(QWidget):
             self.interpreter_btn,
             self.open_python_site_btn,
             self.open_app_data_btn,
+            self.projects_master_btn,
+            self.output_master_btn,
         ]
 
         for btn in buttons:
