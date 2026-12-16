@@ -31,9 +31,9 @@ def test_build_modes_use_sidebars_and_guided_python_steps(monkeypatch, tmp_path)
 
     try:
         build_options_dialog = window.build_options_dialog
-        build_options_grid = build_options_dialog.layout().itemAt(0).layout()
+        build_options_grid = build_options_dialog.layout().itemAt(1).layout()
         assert build_options_dialog.size().width() == 550
-        assert build_options_dialog.size().height() == 340
+        assert build_options_dialog.size().height() == 376
         assert build_options_grid.horizontalSpacing() == 20
         assert build_options_grid.verticalSpacing() == 8
         assert build_options_grid.itemAtPosition(5, 0).widget() is window.projects_master_btn

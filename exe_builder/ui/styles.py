@@ -710,7 +710,19 @@ BUILD_OPTIONS_FRAME_STYLE = f"""
 
 BUILD_OPTIONS_DIALOG_STYLE = f"""
     QDialog {{
-        background-color: {qcolor_name(Colors.PANEL_BG)};
+        background: transparent;
+    }}
+    QWidget#buildOptionsTitleBar QLabel {{
+        color: {qcolor_name(Colors.TEXT_LIGHT)};
+    }}
+    QWidget#buildOptionsTitleBar QPushButton {{
+        color: {qcolor_name(Colors.TEXT_LIGHT)};
+        background: transparent;
+        border: none;
+        font-size: 20px;
+    }}
+    QWidget#buildOptionsTitleBar QPushButton:hover {{
+        background-color: {qcolor_name(Colors.DANGER_HOVER)};
     }}
     QDialog QCheckBox {{
         color: {qcolor_name(Colors.TEXT_LIGHT)};

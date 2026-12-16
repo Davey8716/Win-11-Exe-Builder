@@ -32,6 +32,7 @@ from exe_builder.build.datetime_build_options import (
 from exe_builder.controllers.environment_sync_controller import EnvironmentSyncController
 from exe_builder.controllers.folder_comparison import create_missing_project_folders
 from exe_builder.ui.configuration_menu import ConfigurationMenu
+from exe_builder.ui.build_options_dialog import BuildOptionsDialog
 from exe_builder.ui.saved_setup_context_menu import SavedSetupContextMenu
 from exe_builder.ui.setup_order import order_saved_setups, saved_setup_label
 from exe_builder.ui.path_hover import attach_path_hovers
@@ -79,7 +80,6 @@ from exe_builder.ui.styles import (
     REFRESH_BUTTON_TEXT,
     UTILITY_ICON_BUTTON_SIZE,
     apply_native_title_bar_style,
-    apply_build_options_title_bar_style,
     combo_box_popup_style,
     MAIN_FRAME_STYLE,
     TITLE_FRAME_STYLE,
@@ -371,16 +371,16 @@ class EXEBuilderApp(QWidget):
         toggle_grid.addWidget(self.pin_built_exe_after_build, 2, 1, alignment=Qt.AlignLeft | Qt.AlignTop)
         toggle_grid.addWidget(self.create_desktop_shortcut_after_build, 3, 1, alignment=Qt.AlignLeft | Qt.AlignTop)
 
-        self.build_options_dialog = QDialog(self)
+        self.build_options_dialog = BuildOptionsDialog(self)
         self.build_options_dialog.setWindowTitle("Global Build Options")
         self.build_options_dialog.setModal(True)
-        self.build_options_dialog.setFixedSize(550, 340)
+        self.build_options_dialog.setFixedSize(550, 376)
         self.build_options_dialog.setStyleSheet(BUILD_OPTIONS_DIALOG_STYLE)
-        apply_build_options_title_bar_style(self.build_options_dialog)
 
         build_options_layout = QVBoxLayout(self.build_options_dialog)
-        build_options_layout.setContentsMargins(20, 20, 20, 20)
+        build_options_layout.setContentsMargins(20, 6, 20, 20)
         build_options_layout.setSpacing(8)
+        build_options_layout.addWidget(self.build_options_dialog.title_bar)
         build_options_layout.addLayout(toggle_grid)
 
         build_options_buttons = QDialogButtonBox(QDialogButtonBox.Close)
@@ -1534,8 +1534,6 @@ class EXEBuilderApp(QWidget):
         """Open the compact dialog that contains the build option controls."""
         if not self.building:
             self._sync_build_option_availability()
-            # A mode switch can recreate the native handle; reapply DWM colours.
-            apply_build_options_title_bar_style(self.build_options_dialog)
             self.build_options_dialog.exec()
 
     def _sync_build_option_availability(self):
