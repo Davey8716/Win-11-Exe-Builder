@@ -1,7 +1,7 @@
 """Global build options dialog with a themed, draggable title bar."""
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QFont, QPainter
+from PySide6.QtGui import QFont, QPainter, QPen
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from .styles import Colors
@@ -31,9 +31,9 @@ class BuildOptionsDialog(QDialog):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(Qt.NoPen)
+        painter.setPen(QPen(Colors.BLACK, 3))
         painter.setBrush(Colors.WINDOW)
-        painter.drawRoundedRect(QRectF(self.rect()), 12, 12)
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5), 12, 12)
 
     def eventFilter(self, watched, event):
         if watched is self.title_bar:
